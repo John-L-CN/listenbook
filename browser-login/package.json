@@ -1,0 +1,13 @@
+{
+  "name": "listenbook-browser-login",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ListenBook 豆包扫码登录 sidecar：用真实 Chromium 完成豆包网页扫码登录并回写 Cookie",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "playwright-core": "1.49.1"
+  }
+}

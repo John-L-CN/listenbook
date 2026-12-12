@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ===== 主题变量：深色（默认） ===== */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --c-base: 3 7 18;           /* 页面背景 gray-950 */
+  --c-base2: 17 24 39;        /* 页面次级背景 gray-900 */
+  --c-header: 3 7 18;         /* 头部背景 */
+  --c-surface: 31 41 55;      /* 卡片 gray-800 */
+  --c-surface2: 55 65 81;     /* 次级表面/输入框 gray-700 */
+  --c-edge: 55 65 81;         /* 边框 gray-700 */
+  --c-strong: 255 255 255;    /* 主文字 white */
+  --c-strong2: 209 213 219;   /* 次级文字 gray-300 */
+  --c-muted: 156 163 175;     /* 弱化文字 gray-400 */
+  --c-nav-active: 255 255 255 0.10;
+  --c-nav-hover: 255 255 255 0.05;
+}
+
+/* ===== 主题变量：浅色 ===== */
+[data-theme="light"] {
+  color-scheme: light;
+  --c-base: 241 245 249;      /* slate-100 */
+  --c-base2: 248 250 252;     /* slate-50 */
+  --c-header: 255 255 255;
+  --c-surface: 255 255 255;
+  --c-surface2: 241 245 249;  /* slate-100 */
+  --c-edge: 226 232 240;      /* slate-200 */
+  --c-strong: 15 23 42;       /* slate-900 */
+  --c-strong2: 51 65 85;      /* slate-700 */
+  --c-muted: 100 116 139;     /* slate-500 */
+  --c-nav-active: 15 23 42 0.08;
+  --c-nav-hover: 15 23 42 0.05;
+}
+
+body {
+  @apply bg-base text-strong;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  overflow-x: hidden;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+#app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ===== 路由过渡动画 ===== */
+.fade-slide-enter-active,
+.fade-slide-leave-active {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.fade-slide-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+.fade-slide-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+/* ===== 滚动条（浅色下更协调） ===== */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgb(var(--c-edge));
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}

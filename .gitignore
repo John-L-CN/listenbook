@@ -1,0 +1,52 @@
+# 运行时数据（数据库 / 音频 / 封面 / Cookie，均含私人内容，绝不入库）
+data/
+backend/data/
+*.db
+*.db-shm
+*.db-wal
+doubao_cookie.txt
+
+# 二进制与构建产物
+backend/main
+backend/main_linux
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+frontend/dist/
+backend/.gocache/
+
+# 依赖
+node_modules/
+browser-login/node_modules/
+
+# 环境变量与密钥
+.env
+.env.local
+.env.*.local
+id_ed25519
+id_rsa
+*.pem
+*.key
+
+# 压缩包（备份/镜像导出）
+*.tar
+*.tar.gz
+*.zip
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 临时文件
+tmp_*
+*.log
+
+# 测试产物
+test_output/
+test_audio_*.mp3
+test_final_*.mp3

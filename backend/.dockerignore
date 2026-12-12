@@ -1,0 +1,6 @@
+data/
+main
+main_linux
+listenbook.db
+listenbook.db-*
+*.log

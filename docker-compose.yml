@@ -1,0 +1,42 @@
+services:
+  backend:
+    build: ./backend
+    image: listenbook-backend:latest
+    container_name: listenbook-backend
+    ports:
+      - "3002:3000"
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
+    environment:
+      - GIN_MODE=${GIN_MODE:-release}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - MIMO_API_KEY=${MIMO_API_KEY:-}
+      - DOUBAO_COOKIE=${DOUBAO_COOKIE:-}
+      - LOCAL_TTS_URL=${LOCAL_TTS_URL:-http://127.0.0.1:9002}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
+      # 启用 browser-login sidecar 后，前端才会出现「浏览器扫码」入口
+      - BROWSER_QR_URL=${BROWSER_QR_URL:-}
+
+  frontend:
+    build: ./frontend
+    image: listenbook-frontend:latest
+    container_name: listenbook-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # 可选：用真实 Chromium 完成豆包扫码登录（docker compose --profile browser up -d）
+  browser-login:
+    profiles: ["browser"]
+    build: ./browser-login
+    image: listenbook-browser-login:latest
+    container_name: listenbook-browser-login
+    environment:
+      - PORT=8099
+      - BACKEND_URL=http://backend:3000
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - HEADLESS=${BROWSER_LOGIN_HEADLESS:-1}
+    restart: unless-stopped
