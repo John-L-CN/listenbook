@@ -10,7 +10,8 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o main .
 
 FROM alpine:latest
 
-RUN apk add --no-cache ca-certificates ffmpeg
+# poppler-utils：绘本 PDF 讲读要用 pdftotext 抽文字、pdftoppm 渲染页面图
+RUN apk add --no-cache ca-certificates ffmpeg poppler-utils
 
 WORKDIR /app
 

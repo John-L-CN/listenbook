@@ -12,7 +12,7 @@
         </button>
         <div>
           <h1 class="text-3xl font-bold text-strong mb-2">TTS 有声书制作</h1>
-          <p class="text-muted">输入文本，自动生成语音并发布到专辑</p>
+          <p class="text-muted">输入文本或上传绘本 PDF，自动生成语音并发布到专辑</p>
         </div>
       </div>
 
@@ -69,6 +69,51 @@
           </div>
         </div>
 
+        <!-- 绘本 PDF 自动讲读：省掉手打文字 -->
+        <div class="bg-surface2 rounded-xl border border-edge p-4 space-y-3">
+          <div class="flex items-start justify-between gap-4">
+            <div>
+              <label class="block text-sm font-medium text-strong2">绘本 PDF 自动讲读</label>
+              <p class="text-muted text-xs mt-1">
+                上传绘本 PDF，大模型会读图读字生成完整讲读稿，结果直接填入下方「故事文本」。提示词、端点与模型在
+                <router-link to="/admin/settings" class="text-blue-400 hover:text-blue-300 underline">后台设置</router-link>
+                里配置。
+              </p>
+            </div>
+          </div>
+          <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              @change="onPDFPick"
+              class="block w-full sm:flex-1 text-sm text-muted file:mr-3 file:px-4 file:py-2 file:rounded-xl file:border-0 file:bg-surface file:text-strong file:text-sm hover:file:bg-surface2"
+            />
+            <button
+              @click="parsePDF"
+              :disabled="!pdfFile || pdfLoading"
+              class="px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 text-strong font-medium rounded-xl hover:opacity-90 disabled:opacity-50 shrink-0"
+            >
+              {{ pdfLoading ? '生成中...' : '解析并生成讲读稿' }}
+            </button>
+          </div>
+          <div v-if="pdfFile" class="text-xs text-muted truncate">
+            已选择：{{ pdfFile.name }}（{{ (pdfFile.size / 1024 / 1024).toFixed(1) }} MB）
+          </div>
+          <div v-if="pdfLoading" class="space-y-1.5">
+            <div class="w-full bg-surface rounded-full h-2">
+              <div class="bg-gradient-to-r from-emerald-500 to-teal-600 h-2 rounded-full transition-all duration-300" :style="{ width: pdfProgress + '%' }"></div>
+            </div>
+            <p class="text-xs text-muted">正在解析 PDF 并调用大模型，几十页绘本通常需要 1~3 分钟，请不要关闭页面…</p>
+          </div>
+          <div v-if="pdfResult" class="text-xs text-green-400 leading-relaxed">
+            已生成讲读稿：{{ pdfResult.model }} · PDF {{ pdfResult.pdf_pages || '?' }} 页 ·
+            提取文字 {{ pdfResult.source_chars }} 字 · 页面图片 {{ pdfResult.images_used }} 张
+            <span v-if="pdfResult.truncated" class="text-yellow-400">（文字超长已截断）</span>
+            <span class="block text-muted mt-0.5">已填入下方故事文本，可以再手动润色。</span>
+          </div>
+          <div v-if="pdfError" class="text-xs text-red-400 break-all">{{ pdfError }}</div>
+        </div>
+
         <div>
           <label class="block text-sm font-medium text-strong2 mb-2">故事文本 *</label>
           <textarea
@@ -120,6 +165,49 @@
               <span class="text-strong font-medium w-10 text-center">{{ form.speed }}</span>
             </div>
           </div>
+        </div>
+
+        <div v-if="isMimoModel" class="bg-surface2 rounded-xl border border-edge p-4 space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <label class="block text-sm font-medium text-strong2">MiMo API Key</label>
+            <div class="flex items-center gap-2 text-xs">
+              <span :class="mimoStatus.api_key_set ? 'text-green-400' : 'text-red-400'">
+                {{ mimoStatus.api_key_set ? '已配置' : '未配置' }}
+              </span>
+              <span v-if="mimoStatus.api_key_set" class="text-muted font-mono">{{ mimoStatus.api_key_preview }}</span>
+              <button
+                @click="testMimoKey"
+                :disabled="testingMimo || !mimoStatus.api_key_set"
+                class="text-blue-400 hover:text-blue-300 disabled:opacity-50"
+              >
+                {{ testingMimo ? '验证中...' : '验证' }}
+              </button>
+            </div>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input
+              v-model="mimoKeyInput"
+              type="password"
+              autocomplete="off"
+              class="flex-1 px-3 py-2 bg-surface2 border border-edge rounded-lg text-strong text-sm font-mono placeholder-muted focus:outline-none focus:border-pink-500"
+              :placeholder="mimoStatus.api_key_set ? '输入新 Key 可覆盖' : '粘贴 API Key（sk-... 或 tp-...）'"
+            />
+            <button
+              @click="saveMimoKey"
+              :disabled="!mimoKeyInput.trim() || mimoSaving"
+              class="px-4 py-2 bg-pink-600 text-strong text-sm rounded-lg hover:bg-pink-500 disabled:opacity-50 shrink-0"
+            >
+              {{ mimoSaving ? '保存中...' : '保存 Key' }}
+            </button>
+          </div>
+          <p class="text-xs text-muted">
+            还没有 Key？
+            <a :href="mimoStatus.console_url" target="_blank" rel="noopener noreferrer" class="text-pink-400 hover:text-pink-300 underline">
+              去 MiMo 开放平台生成 API Key ↗
+            </a>
+            （创建后复制粘贴到这里保存，立即生效；也可以到「后台 → 设置」统一管理）
+          </p>
+          <p v-if="mimoMsg" :class="mimoMsgOk ? 'text-green-400 text-xs' : 'text-red-400 text-xs'">{{ mimoMsg }}</p>
         </div>
 
         <div v-if="form.model === 'doubao-tts'" class="bg-surface2 rounded-xl border border-edge p-4">
@@ -432,6 +520,25 @@ const doubaoCookieStatus = ref({ has_cookie: false, cookie_preview: '' })
 const testingCookie = ref(false)
 const cookieTestResult = ref(null)
 
+// ---- PDF 绘本自动讲读 ----
+const pdfFile = ref(null)
+const pdfLoading = ref(false)
+const pdfProgress = ref(0)
+const pdfError = ref('')
+const pdfResult = ref(null)
+
+// ---- MiMo API Key（页面内直接填写，与后台设置共用存储） ----
+const mimoStatus = ref({
+  api_key_set: false,
+  api_key_preview: '',
+  console_url: 'https://platform.xiaomimimo.com/#/console/api-keys'
+})
+const mimoKeyInput = ref('')
+const mimoSaving = ref(false)
+const mimoMsg = ref('')
+const mimoMsgOk = ref(true)
+const testingMimo = ref(false)
+
 const showQRLogin = ref(false)
 const qrPollError = ref('')
 const qrRefreshCount = ref(0)
@@ -468,6 +575,8 @@ const currentVoices = computed(() => {
   if (!currentModel.value) return []
   return currentModel.value.voices || []
 })
+
+const isMimoModel = computed(() => form.value.model === 'mimo-tts' || form.value.model === 'mimo-voicedesign')
 
 const stylePlaceholder = computed(() => {
   if (form.value.model === 'mimo-voicedesign') {
@@ -546,12 +655,13 @@ const onModelChange = () => {
   } else {
     form.value.voice = ''
   }
-  if (form.value.model !== 'local') {
-    form.value.speed = 0.9
-  }
+  form.value.speed = 0.9
   form.value.styleInstruction = ''
   if (form.value.model === 'doubao-tts') {
     loadDoubaoCookieStatus()
+  }
+  if (isMimoModel.value) {
+    loadMimoStatus()
   }
 }
 
@@ -595,6 +705,96 @@ const testDoubaoCookie = async () => {
     cookieTestResult.value = { valid: false, error: err.response?.data?.error || '测试失败' }
   } finally {
     testingCookie.value = false
+  }
+}
+
+// ---- MiMo Key ----
+const loadMimoStatus = async () => {
+  try {
+    const res = await api.getMimoKey()
+    mimoStatus.value = res.data || mimoStatus.value
+  } catch (err) {
+    console.error('Failed to load MiMo key status:', err)
+  }
+}
+
+const saveMimoKey = async () => {
+  const key = mimoKeyInput.value.trim()
+  if (!key) return
+  mimoSaving.value = true
+  mimoMsg.value = ''
+  try {
+    const res = await api.updateMimoKey(key)
+    mimoStatus.value = res.data || mimoStatus.value
+    mimoKeyInput.value = ''
+    mimoMsgOk.value = true
+    mimoMsg.value = 'API Key 已保存，可以开始生成了'
+  } catch (err) {
+    mimoMsgOk.value = false
+    mimoMsg.value = err.response?.data?.error || '保存失败'
+  } finally {
+    mimoSaving.value = false
+    setTimeout(() => { mimoMsg.value = '' }, 5000)
+  }
+}
+
+const testMimoKey = async () => {
+  testingMimo.value = true
+  mimoMsg.value = ''
+  try {
+    const res = await api.testMimoKey()
+    mimoMsgOk.value = !!res.data.valid
+    mimoMsg.value = res.data.valid ? 'Key 有效，接口可访问' : (res.data.error || '验证失败')
+  } catch (err) {
+    mimoMsgOk.value = false
+    mimoMsg.value = err.response?.data?.error || err.message
+  } finally {
+    testingMimo.value = false
+    setTimeout(() => { mimoMsg.value = '' }, 6000)
+  }
+}
+
+// ---- PDF 绘本 ----
+const onPDFPick = (event) => {
+  const file = event.target.files?.[0]
+  pdfFile.value = file && file.type === 'application/pdf' || (file && /\.pdf$/i.test(file.name)) ? file : null
+  if (file && !pdfFile.value) {
+    pdfError.value = '只支持 PDF 文件'
+  } else {
+    pdfError.value = ''
+  }
+  pdfResult.value = null
+  pdfProgress.value = 0
+}
+
+const parsePDF = async () => {
+  if (!pdfFile.value || pdfLoading.value) return
+  pdfLoading.value = true
+  pdfError.value = ''
+  pdfResult.value = null
+  pdfProgress.value = 0
+  try {
+    const formData = new FormData()
+    formData.append('file', pdfFile.value)
+    const res = await api.generateStoryFromPDF(formData, (e) => {
+      if (e.total) {
+        // 上传进度只占前 30%，其余时间在等大模型
+        pdfProgress.value = Math.min(30, Math.round((e.loaded / e.total) * 30))
+      }
+    })
+    pdfProgress.value = 100
+    const data = res.data || {}
+    if (!data.text) throw new Error('模型没有返回内容')
+    form.value.text = data.text
+    if (!form.value.title.trim() && data.title) {
+      form.value.title = data.title
+    }
+    pdfResult.value = data
+  } catch (err) {
+    pdfError.value = err.response?.data?.error || err.message || '生成失败'
+    pdfProgress.value = 0
+  } finally {
+    pdfLoading.value = false
   }
 }
 
@@ -822,20 +1022,32 @@ const loadTTSModels = async () => {
     }
   } catch (err) {
     console.error('Failed to load TTS models:', err)
+    // 后端 /tts/models 拿不到时的兜底列表：本地 TTS 引擎已下线，只列线上可用的引擎
     ttsModels.value = [
       {
-        id: 'local',
-        name: '本地 TTS',
+        id: 'doubao-tts',
+        name: '豆包 TTS（直连）',
         voices: [
           { id: 'zh_female_wenroutaozi_uranus_bigtts', name: '温柔桃子（升级版）' },
-          { id: 'zh_male_chunhou_uranus_bigtts', name: '醇厚男声' },
-          { id: 'zh_female_tianmei_uranus_bigtts', name: '甜美女声' },
-          { id: 'zh_male_hunhou_uranus_bigtts', name: '浑厚男声' }
+          { id: 'zh_male_nuanxinshizhe_mars_bigtts', name: '磁性俊宇（升级版）' },
+          { id: 'zh_female_xiaohe_conversation_wvae_bigtts', name: '阳光甜妹（升级版）' }
         ],
         supports_style: false,
         supports_speed: true,
-        max_text_length: 1400,
+        max_text_length: 800,
         needs_segmentation: true
+      },
+      {
+        id: 'mimo-tts',
+        name: 'MiMo TTS 2.5（预置音色）',
+        voices: [
+          { id: '冰糖', name: '冰糖（中文女）' },
+          { id: '苏打', name: '苏打（中文男）' }
+        ],
+        supports_style: true,
+        supports_speed: false,
+        max_text_length: 5000,
+        needs_segmentation: false
       }
     ]
   }
@@ -930,6 +1142,7 @@ onMounted(() => {
   loadRecentTasks()
   loadTTSModels()
   loadDoubaoCookieStatus()
+  loadMimoStatus()
   api.browserQREnabled()
     .then(res => { browserQRAvailable.value = !!(res.data && res.data.enabled) })
     .catch(() => { browserQRAvailable.value = false })

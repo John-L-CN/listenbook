@@ -13,7 +13,6 @@ services:
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - MIMO_API_KEY=${MIMO_API_KEY:-}
       - DOUBAO_COOKIE=${DOUBAO_COOKIE:-}
-      - LOCAL_TTS_URL=${LOCAL_TTS_URL:-http://127.0.0.1:9002}
       - CORS_ORIGINS=${CORS_ORIGINS:-}
       # 启用 browser-login sidecar 后，前端才会出现「浏览器扫码」入口
       - BROWSER_QR_URL=${BROWSER_QR_URL:-}

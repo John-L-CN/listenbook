@@ -7,15 +7,21 @@
             <router-link to="/" class="flex items-center gap-2 sm:gap-3 group shrink-0">
               <div class="relative">
                 <div class="absolute -inset-1 bg-gradient-to-r from-pink-500 to-purple-600 rounded-2xl blur opacity-60 group-hover:opacity-100 transition-opacity"></div>
-                <div class="relative w-9 h-9 sm:w-12 sm:h-12 bg-gradient-to-br from-pink-500 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
-                  <svg class="w-5 h-5 sm:w-7 sm:h-7 text-strong" fill="currentColor" viewBox="0 0 20 20">
+                <div class="relative w-9 h-9 sm:w-12 sm:h-12 rounded-xl overflow-hidden bg-gradient-to-br from-pink-500 to-purple-600 flex items-center justify-center shadow-lg">
+                  <img
+                    v-if="site.logo"
+                    :src="site.logo"
+                    :alt="site.name"
+                    class="w-full h-full object-cover"
+                  />
+                  <svg v-else class="w-5 h-5 sm:w-7 sm:h-7 text-strong" fill="currentColor" viewBox="0 0 20 20">
                     <path d="M18 3a1 1 0 00-1.196-.98l-10 2A1 1 0 006 5v9.114A4.369 4.369 0 005 14c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V7.82l8-1.6v5.894A4.37 4.37 0 0015 12c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V3z"/>
                   </svg>
                 </div>
               </div>
               <div class="min-w-0">
-                <span class="text-base sm:text-2xl font-bold bg-gradient-to-r from-strong to-strong2 bg-clip-text text-transparent truncate block">芽芽的专属有声书</span>
-                <p class="text-[10px] sm:text-xs text-muted -mt-0.5 sm:-mt-1 hidden sm:block">芽芽爸讲故事</p>
+                <span class="text-base sm:text-2xl font-bold bg-gradient-to-r from-strong to-strong2 bg-clip-text text-transparent truncate block">{{ site.name }}</span>
+                <p v-if="site.subtitle" class="text-[10px] sm:text-xs text-muted -mt-0.5 sm:-mt-1 hidden sm:block truncate">{{ site.subtitle }}</p>
               </div>
             </router-link>
           </div>
@@ -69,6 +75,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { site, loadSite } from '../stores/site'
 
 const THEME_KEY = 'listenbook_theme'
 const isDark = ref(true)
@@ -86,6 +93,7 @@ const toggleTheme = () => {
 }
 
 onMounted(() => {
+  loadSite()
   let saved = 'dark'
   try {
     saved = localStorage.getItem(THEME_KEY) || 'dark'

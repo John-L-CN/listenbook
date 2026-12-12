@@ -221,13 +221,16 @@ func TestPruneLoginAttempts(t *testing.T) {
 }
 
 func TestIsKnownTTSModel(t *testing.T) {
-	for _, m := range []string{"local", "doubao-tts", "mimo-tts", "mimo-voicedesign"} {
+	for _, m := range []string{"doubao-tts", "mimo-tts", "mimo-voicedesign"} {
 		if !isKnownTTSModel(m) {
 			t.Errorf("%q 应为合法模型", m)
 		}
 	}
-	if isKnownTTSModel("gpt-tts") {
-		t.Errorf("未知模型不应通过校验")
+	// 本地 TTS 引擎已下线，旧任务/旧前端传入 "local" 必须被拒绝
+	for _, m := range []string{"local", "gpt-tts", ""} {
+		if isKnownTTSModel(m) {
+			t.Errorf("%q 不应通过校验", m)
+		}
 	}
 }
 

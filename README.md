@@ -2,7 +2,7 @@
 
 一个自托管的有声书管理与播放应用：专辑/章节管理、在线播放与进度记录、TTS 有声书自动制作，前后端可一键 Docker 部署。
 
-> 前端 Vue 3 + Vite，后端 Go + Gin + SQLite，TTS 支持三种引擎（本地服务 / 豆包直连 / MiMo）。
+> 前端 Vue 3 + Vite，后端 Go + Gin + SQLite，TTS 支持豆包直连与 MiMo 两种引擎，并可用大模型把绘本 PDF 讲成故事。
 
 ## 功能特性
 
@@ -10,9 +10,10 @@
 - **音频播放**：内置播放器、播放进度持久化、移动端布局适配
 - **后台管理**：专辑增删改、封面上传、章节上传/排序/删除、整专辑 ZIP 下载
 - **TTS 有声书制作**：长文本智能分段 → 并发合成 → 自动生成章节
-  - 本地 TTS 服务（自建的 dobao-tts 等）
   - 豆包 TTS 直连（WebSocket，需豆包网页登录 Cookie）
-  - MiMo TTS 2.5（官方 API，需 API Key）
+  - MiMo TTS 2.5（官方 API，API Key 可在页面内填写，附控制台引导链接）
+- **绘本 PDF 自动讲读**：上传绘本 PDF → 抽文字 + 渲染页面图 → 大模型生成带「XX 说：」的讲读稿 → 直接作为 TTS 文本
+- **后台设置中心**：网站名称、副标题、Logo 自定义；MiMo Key；讲读大模型的端点/模型/Key/提示词（默认提示词可一键恢复）
 - **登录与鉴权**：管理接口 Bearer Token，未设置密码时每次启动随机生成
 - **可选：浏览器扫码登录**：用真实 Chromium 完成豆包扫码登录并回写 Cookie（见下文）
 
@@ -53,14 +54,13 @@ cd frontend && npm install && npm run dev
 
 ## 配置
 
-全部配置通过环境变量提供，示例见 [.env.example](.env.example)。
+启动类配置通过环境变量提供（示例见 [.env.example](.env.example)），**运行时业务配置**（站点名称/副标题/Logo、MiMo Key、绘本讲读大模型的端点/模型/Key/提示词）在「后台 → 设置」里维护，存进 SQLite 的 `settings` 表，改完立即生效，不需要重启容器。
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
 | `ADMIN_PASSWORD` | 建议 | 后台管理密码。未设置时每次启动生成随机密码并打印到日志 |
-| `MIMO_API_KEY` | 否 | MiMo TTS API Key，使用 MiMo 引擎时必填 |
+| `MIMO_API_KEY` | 否 | MiMo TTS API Key 的**兜底来源**；推荐直接在页面/设置页填写（会存进数据库并可被页面覆盖） |
 | `DOUBAO_COOKIE` | 否 | 豆包网页登录 Cookie；也可在页面扫码/手动粘贴后持久化到 `data/doubao_cookie.txt` |
-| `LOCAL_TTS_URL` | 否 | 本地 TTS 服务地址，默认 `http://127.0.0.1:9002` |
 | `CORS_ORIGINS` | 否 | 允许的跨域来源，逗号分隔；反向代理部署时建议显式设置 |
 | `BROWSER_QR_URL` | 否 | 浏览器扫码 sidecar 地址，如 `http://browser-login:8099`；设置后才出现「浏览器扫码」入口 |
 | `TTS_MAX_TASKS` | 否 | 同时执行的 TTS 任务数，默认 `2`（1~8）；超出时接口返回 429 让前端等待 |
@@ -74,9 +74,19 @@ cd frontend && npm install && npm run dev
 
 | 引擎 | 说明 | 前置条件 |
 |---|---|---|
-| 本地 TTS | 调用自建 TTS 服务的 `/api/tts` 接口 | `LOCAL_TTS_URL` 指向可用服务 |
 | 豆包 TTS（直连） | WebSocket 直连 `wss://ws-samantha.doubao.com/samantha/audio/tts`，单次约 800 字，自动分段 | 豆包网页登录 Cookie |
-| MiMo TTS 2.5 | 官方 API，支持预置音色与音色设计 | `MIMO_API_KEY` |
+| MiMo TTS 2.5 | 官方 API，支持预置音色与音色设计 | MiMo API Key（TTS 页面或后台设置填写） |
+
+> 本地 TTS 引擎（`/api/tts`）已下线：模型列表里不再出现「本地 TTS」，旧的 `local` 任务会被明确拒绝。
+
+### 绘本 PDF → 讲读稿
+
+TTS 页面新增「绘本 PDF 自动讲读」：上传 PDF 后后端用 poppler 抽取文字（`pdftotext -layout`）并把前 N 页渲染成 JPEG（`pdftoppm`），一起发给后台配置的 OpenAI 兼容 `/chat/completions` 端点，返回的讲读稿直接填进「故事文本」。
+
+- 默认提示词：`完整的讲一下这个绘本，讲给 5 岁儿童芽芽听，绘本里好多话没有写是谁说的，要加上xx说：。`（设置页可改、可一键恢复默认）
+- 端点 / 模型 / API Key / 提示词 / 是否带页面图片 / 页面图片上限 都在「后台 → 设置」里配置；大模型 Key 留空时自动复用 MiMo Key
+- 运行镜像需带 `poppler-utils`（`backend/Dockerfile` 已安装）；缺失时接口会返回明确提示
+- 扫描版 PDF 没有文字层时，会依赖页面图片理解，生成速度取决于模型视觉能力与页数
 
 ### 豆包 Cookie 的三种来源
 
@@ -103,6 +113,8 @@ sidecar 基于 `mcr.microsoft.com/playwright` 镜像（自带 Chromium），会�
 listenbook/
 ├── backend/                 # Go 后端
 │   ├── main.go              # 路由、专辑/章节、TTS 任务编排
+│   ├── settings.go          # 运行时配置（站点品牌/密钥/讲读大模型）与后台设置接口
+│   ├── pdfstory.go           # 绘本 PDF → 讲读稿（poppler + OpenAI 兼容端点）
 │   ├── auth.go              # 登录、HMAC 会话令牌、限流、CORS 鉴权
 │   ├── browserqr.go         # 浏览器扫码 sidecar 代理（可选功能）
 │   ├── doubao/
@@ -111,7 +123,8 @@ listenbook/
 │   ├── models/              # GORM 数据模型
 │   └── Dockerfile
 ├── frontend/                # Vue 前端
-│   ├── src/views/           # 页面（含 TTSGenerate.vue）
+│   ├── src/views/           # 页面（含 TTSGenerate.vue / Settings.vue）
+│   ├── src/stores/site.js   # 站点品牌（名称/副标题/Logo）响应式状态
 │   ├── src/services/api.js  # API 封装
 │   ├── nginx.conf           # 容器内 Nginx 配置
 │   └── Dockerfile
