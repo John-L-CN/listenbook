@@ -83,7 +83,7 @@ cd frontend && npm install && npm run dev
 
 TTS 页面新增「绘本 PDF 自动讲读」：上传 PDF 后后端用 poppler 抽取文字（`pdftotext -layout`）并把前 N 页渲染成 JPEG（`pdftoppm`），一起发给后台配置的 OpenAI 兼容 `/chat/completions` 端点，返回的讲读稿直接填进「故事文本」。
 
-- 默认提示词：`完整的讲一下这个绘本，讲给 5 岁儿童芽芽听，绘本里好多话没有写是谁说的，要加上xx说：。`（设置页可改、可一键恢复默认）
+- 默认提示词：内置一段「把绘本讲成连贯故事」的中文提示词，可在设置页改写或一键恢复默认（仓库内不含任何个人化内容）
 - 端点 / 模型 / API Key / 提示词 / 是否带页面图片 / 页面图片上限 都在「后台 → 设置」里配置；大模型 Key 留空时自动复用 MiMo Key
 - 运行镜像需带 `poppler-utils`（`backend/Dockerfile` 已安装）；缺失时接口会返回明确提示
 - 扫描版 PDF 没有文字层时，会依赖页面图片理解，生成速度取决于模型视觉能力与页数

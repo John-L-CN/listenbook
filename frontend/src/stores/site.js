@@ -3,8 +3,8 @@ import api from '../services/api'
 
 // 站点品牌：名称/副标题/Logo 由后台设置页维护，存在后端 settings 表里。
 // 前端启动时拉一次，全站共用（Layout、首页、浏览器标题、favicon）。
-const DEFAULT_NAME = '芽芽的专属有声书'
-const DEFAULT_SUBTITLE = '芽芽爸讲故事'
+const DEFAULT_NAME = '我的有声书'
+const DEFAULT_SUBTITLE = '自托管有声书'
 
 export const site = reactive({
   name: DEFAULT_NAME,

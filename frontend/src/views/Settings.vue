@@ -35,7 +35,7 @@
                 type="text"
                 maxlength="40"
                 class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500"
-                placeholder="例如：芽芽的专属有声书"
+                placeholder="例如：我的有声书"
               />
             </div>
             <div>
@@ -45,7 +45,7 @@
                 type="text"
                 maxlength="80"
                 class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500"
-                placeholder="例如：芽芽爸讲故事"
+                placeholder="例如：睡前故事"
               />
             </div>
           </div>
