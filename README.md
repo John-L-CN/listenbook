@@ -63,6 +63,11 @@ cd frontend && npm install && npm run dev
 | `LOCAL_TTS_URL` | 否 | 本地 TTS 服务地址，默认 `http://127.0.0.1:9002` |
 | `CORS_ORIGINS` | 否 | 允许的跨域来源，逗号分隔；反向代理部署时建议显式设置 |
 | `BROWSER_QR_URL` | 否 | 浏览器扫码 sidecar 地址，如 `http://browser-login:8099`；设置后才出现「浏览器扫码」入口 |
+| `TTS_MAX_TASKS` | 否 | 同时执行的 TTS 任务数，默认 `2`（1~8）；超出时接口返回 429 让前端等待 |
+| `TRUSTED_PROXIES` | 否 | 受信反代网段（逗号分隔，如 `172.16.0.0/12`）。只有受信来源的 `X-Forwarded-For` 才会被采信，默认 `127.0.0.1/::1/10/8/172.16/12/192.168/16` |
+| `SQL_LOG_LEVEL` | 否 | GORM 日志级别 `info/warn/error/silent`；默认 release 下 `warn`，debug 下 `info` |
+| `DOUBAO_DEBUG` | 否 | 置 `1` 打印豆包 WebSocket 逐帧事件日志（排障用，正常关闭） |
+| `PORT` | 否 | 后端监听端口，默认 `3000` |
 | `GIN_MODE` | 否 | 默认为 `release` |
 
 ## TTS 引擎
@@ -98,6 +103,7 @@ sidecar 基于 `mcr.microsoft.com/playwright` 镜像（自带 Chromium），会�
 listenbook/
 ├── backend/                 # Go 后端
 │   ├── main.go              # 路由、专辑/章节、TTS 任务编排
+│   ├── auth.go              # 登录、HMAC 会话令牌、限流、CORS 鉴权
 │   ├── browserqr.go         # 浏览器扫码 sidecar 代理（可选功能）
 │   ├── doubao/
 │   │   ├── tts.go           # 豆包 TTS 直连（WebSocket）
@@ -151,9 +157,23 @@ tar -czf listenbook-data-$(date +%Y%m%d).tar.gz ./data
 
 专辑详情页可打包下载整本音频（ZIP）。
 
-## 安全说明
+## 鉴权与安全
 
-- 管理密码只从环境变量读取，源码中不含任何默认密码
+### 登录凭证
+
+`POST /api/auth` 用管理密码换取 **HMAC 会话令牌**（`<exp>.<sig>`，默认 30 天有效），前端只在 `localStorage` 里保存该令牌，不再保存管理密码本身。
+
+- 令牌签名密钥由 `ADMIN_PASSWORD` 派生：改密码 = 所有旧令牌立即失效
+- `POST /api/auth/renew`（需带令牌）可在到期前换发新令牌
+- 兼容旧调用方（browser-login sidecar、curl 脚本）：仍接受把管理密码直接当 Bearer Token，比较使用常量时间算法
+
+### 其他防护
+
+- 登录限流：同一 IP 1 分钟内失败 5 次锁定 5 分钟，返回 `Retry-After`
+- `X-Forwarded-For` 仅在 `TRUSTED_PROXIES` 网段内被采信，避免伪造来源绕过限流
+- 上传校验：扩展名白名单 + 文件头魔数 + 大小上限（封面 10MB / 音频 500MB）
+- 搜索关键词做 LIKE 通配符转义并限制返回条数
+- SQLite 使用 WAL + busy_timeout；章节/进度删除在事务内完成，避免孤儿数据
 - 数据库/音频/Cookie 等运行时数据默认不纳入版本控制（见 `.gitignore`）
 - MiMo API Key 只从环境变量读取，不会写入日志
 - 建议在反向代理层启用 HTTPS，并限制 `/admin` 的来源 IP
@@ -165,6 +185,8 @@ tar -czf listenbook-data-$(date +%Y%m%d).tar.gz ./data
 **豆包直连报 710020202 / 710012001**：前者多为 WebSocket 参数与豆包当前协议不一致，后者是 Cookie 过期，重新扫码即可。
 
 **容器内代理变量干扰出网**：若宿主机 Docker daemon 注入了 `HTTP_PROXY`，容器内 `127.0.0.1` 代理不可达，可在 compose 中显式把 `HTTP_PROXY/HTTPS_PROXY` 置空。
+
+**如何确认服务健康**：`GET /health` 返回 `{status, database, doubao_ready, browser_qr}`，数据库不可用时 `status` 变为 `degraded`。
 
 ## License
 
