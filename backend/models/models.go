@@ -38,6 +38,14 @@ type PlayProgress struct {
 	Chapter   Chapter        `gorm:"foreignKey:ChapterID" json:"chapter,omitempty"`
 }
 
+// Setting 键值配置表：站点品牌（名称/副标题/Logo）与 TTS、大模型等运行时配置。
+// 存在 SQLite 里而不是环境变量里，是为了能在后台页面直接改、改完立即生效。
+type Setting struct {
+	Key       string `gorm:"primaryKey" json:"key"`
+	Value     string `gorm:"type:text" json:"value"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
 type TTSTask struct {
 	ID               uint    `gorm:"primaryKey" json:"id"`
 	Title            string  `gorm:"not null" json:"title"`

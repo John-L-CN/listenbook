@@ -14,6 +14,7 @@ import (
 	"io"
 	"log"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -86,25 +87,12 @@ const defaultCoverSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40
   <text x="200" y="330" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif" font-size="34" font-weight="600" fill="#ffffff" opacity="0.96">有声书</text>
 </svg>`
 
-// LocalTTSURL 本地 TTS 服务地址（如自建的 dobao-tts），通过环境变量 LOCAL_TTS_URL 配置
-var LocalTTSURL = resolveLocalTTSURL()
-
-func resolveLocalTTSURL() string {
-	if v := os.Getenv("LOCAL_TTS_URL"); v != "" {
-		return strings.TrimRight(v, "/")
-	}
-	return "http://127.0.0.1:9002"
-}
-
 const (
 	TTSVoice     = "zh_female_wenroutaozi_uranus_bigtts"
 	TTSSpeed     = 0.9
 	MaxChunkSize = 1400
 	MinChunkSize = 1200
 )
-
-// MimoAPIKey 火山引擎 MiMo TTS API Key：从环境变量读取（已从源码移除硬编码，泄露过的 Key 请到控制台轮换）
-var MimoAPIKey = os.Getenv("MIMO_API_KEY")
 
 const (
 	MimoBaseURL    = "https://api.xiaomimimo.com/v1"
@@ -159,10 +147,10 @@ func releaseTTSSlot() {
 	}
 }
 
-// isKnownTTSModel 校验模型名，避免未知值被当成「本地 TTS」静默执行
+// isKnownTTSModel 校验模型名，避免未知值被静默送进某个引擎
 func isKnownTTSModel(model string) bool {
 	switch model {
-	case "local", "mimo-tts", "mimo-voicedesign", "doubao-tts":
+	case "mimo-tts", "mimo-voicedesign", "doubao-tts":
 		return true
 	}
 	return false
@@ -202,6 +190,7 @@ func ensureDataDirs() {
 		"./data",
 		"./data/covers",
 		"./data/audio",
+		"./data/branding",
 	}
 
 	for _, dir := range dirs {
@@ -302,6 +291,9 @@ func magicMatches(head []byte, ext string) bool {
 		return len(head) >= 6 &&
 			(head[0] == 'G' && head[1] == 'I' && head[2] == 'F' && head[3] == '8' &&
 				(head[4] == '7' || head[4] == '9') && head[5] == 'a')
+	case ".pdf":
+		// PDF 头 "%PDF-"（有些生成器前面会带 BOM，先容忍掉）
+		return bytes.HasPrefix(bytes.TrimLeft(head, "\xef\xbb\xbf"), []byte("%PDF-"))
 	case ".webp":
 		return len(head) >= 12 &&
 			head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F' &&
@@ -336,11 +328,14 @@ func main() {
 	ensureDataDirs()
 	ensureDefaultCover()
 	initDB()
+	loadSettings()
 	initDoubaoTTS()
 	recoverInterruptedTasks()
 	startLoginPruner()
 
 	r := gin.New()
+	// PDF 绘本上传走 multipart，临时缓冲给到 32MB（其余数据落临时文件，不常驻内存）
+	r.MaxMultipartMemory = 32 << 20
 	r.Use(gin.Logger(), gin.Recovery())
 
 	// CORS：同源请求（Origin 与请求 Host 一致，覆盖任意反代域名）直接放行；
@@ -353,6 +348,7 @@ func main() {
 	static := r.Group("/static", staticCacheMiddleware)
 	static.Static("/covers", "./data/covers")
 	static.Static("/audio", "./data/audio")
+	static.Static("/branding", "./data/branding")
 
 	r.GET("/health", healthHandler)
 
@@ -397,12 +393,31 @@ func main() {
 
 		api.GET("/search", searchHandler)
 
+		// 站点品牌（公开：首页/布局页渲染名称与 Logo 用）
+		api.GET("/site", publicSiteHandler)
+
+		// 后台设置中心（站点品牌、MiMo Key、讲读大模型配置）
+		admin := api.Group("/admin", authMiddleware)
+		{
+			admin.GET("/settings", adminGetSettingsHandler)
+			admin.PUT("/settings", adminUpdateSettingsHandler)
+			admin.POST("/settings/logo", adminUploadLogoHandler)
+			admin.DELETE("/settings/logo", adminDeleteLogoHandler)
+			admin.POST("/settings/llm/test", adminTestLLMHandler)
+		}
+
 		tts := api.Group("/tts")
 		{
 			tts.POST("/generate", authMiddleware, ttsCreateTaskHandler)
 			tts.GET("/tasks/:id", authMiddleware, ttsGetTaskHandler)
 			tts.GET("/tasks", authMiddleware, ttsListTasksHandler)
 			tts.GET("/models", ttsModelsHandler)
+			// MiMo 密钥可在页面直接填写（与设置页共用 settings 表）
+			tts.GET("/mimo/key", authMiddleware, mimoKeyHandler)
+			tts.PUT("/mimo/key", authMiddleware, mimoKeyUpdateHandler)
+			tts.POST("/mimo/key/test", authMiddleware, mimoKeyTestHandler)
+			// PDF 绘本 → 大模型生成讲读稿（文字直接回填到故事输入框）
+			tts.POST("/pdf-story", authMiddleware, pdfStoryHandler)
 			tts.GET("/doubao/cookie", authMiddleware, doubaoCookieHandler)
 			tts.PUT("/doubao/cookie", authMiddleware, doubaoUpdateCookieHandler)
 			tts.POST("/doubao/cookie/test", authMiddleware, doubaoTestCookieHandler)
@@ -571,8 +586,15 @@ func corsMiddleware() gin.HandlerFunc {
 // isAllowedOrigin 判断来源是否允许：同源（Origin 的 host 与请求 Host 一致）或显式白名单
 func isAllowedOrigin(origin, host string) bool {
 	if origin != "" {
-		if u, err := url.Parse(origin); err == nil && u.Host == host {
-			return true
+		if u, err := url.Parse(origin); err == nil {
+			if u.Host == host {
+				return true
+			}
+			// nginx 的 proxy_set_header Host $host 会把端口去掉，
+			// 直接内网 IP:端口 访问时 Origin 带端口、Host 不带，这里退一步比对主机名
+			if u.Hostname() != "" && strings.EqualFold(u.Hostname(), hostnameOnly(host)) {
+				return true
+			}
 		}
 	}
 	for _, o := range corsOrigins() {
@@ -581,6 +603,14 @@ func isAllowedOrigin(origin, host string) bool {
 		}
 	}
 	return false
+}
+
+// hostnameOnly 去掉 host:port 里的端口（IPv6 字面量也会被正确处理）
+func hostnameOnly(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
+	return host
 }
 
 func initDB() {
@@ -606,7 +636,7 @@ func initDB() {
 	sqlDB.SetMaxIdleConns(2)
 	sqlDB.SetMaxOpenConns(5)
 
-	err = db.AutoMigrate(&models.Album{}, &models.Chapter{}, &models.PlayProgress{}, &models.TTSTask{})
+	err = db.AutoMigrate(&models.Album{}, &models.Chapter{}, &models.PlayProgress{}, &models.TTSTask{}, &models.Setting{})
 	if err != nil {
 		log.Fatal("Failed to migrate database:", err)
 	}
@@ -1473,69 +1503,10 @@ func smartSplitWithLimit(text string, maxRunes int, minRunes int) []string {
 	return softened
 }
 
-func callTTSAPI(text string, speed float64, voice string) ([]byte, error) {
-	payload := map[string]interface{}{
-		"text":    text,
-		"speaker": voice,
-		"voiceId": voice,
-		"speed":   speed,
-	}
-	jsonData, err := json.Marshal(payload)
-	if err != nil {
-		return nil, fmt.Errorf("marshal payload failed: %w", err)
-	}
-
-	client := &http.Client{Timeout: 180 * time.Second}
-	resp, err := client.Post(LocalTTSURL+"/api/tts", "application/json", bytes.NewReader(jsonData))
-	if err != nil {
-		return nil, fmt.Errorf("TTS API request failed: %w", err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read TTS response failed: %w", err)
-	}
-
-	var result map[string]interface{}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("parse TTS response failed: %w", err)
-	}
-
-	code, _ := result["code"].(float64)
-	if int(code) != 0 {
-		return nil, fmt.Errorf("TTS API error: %s", string(body))
-	}
-
-	data, _ := result["data"].(map[string]interface{})
-	if data == nil {
-		return nil, fmt.Errorf("TTS API returned no data field, response: %s", string(body))
-	}
-	url, _ := data["url"].(string)
-	if url == "" {
-		return nil, fmt.Errorf("TTS API returned empty URL, response: %s", string(body))
-	}
-	if !strings.HasPrefix(url, "http") {
-		url = LocalTTSURL + url
-	}
-
-	audioResp, err := client.Get(url)
-	if err != nil {
-		return nil, fmt.Errorf("download TTS audio failed: %w", err)
-	}
-	defer audioResp.Body.Close()
-
-	audioData, err := io.ReadAll(audioResp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("read TTS audio data failed: %w", err)
-	}
-
-	return audioData, nil
-}
-
 func callMimoTTSAPI(text string, voice string, model string, styleInstruction string) ([]byte, error) {
-	if MimoAPIKey == "" {
-		return nil, fmt.Errorf("MiMo API Key 未配置：请在环境变量 MIMO_API_KEY 中设置（后端重启后生效）")
+	apiKey, _ := resolvedMimoAPIKey()
+	if apiKey == "" {
+		return nil, fmt.Errorf("MiMo API Key 未配置：在「TTS 制作」页面的 MiMo 面板填写并保存即可（保存后立即生效）")
 	}
 
 	messages := []map[string]string{}
@@ -1581,7 +1552,7 @@ func callMimoTTSAPI(text string, voice string, model string, styleInstruction st
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("api-key", MimoAPIKey)
+	req.Header.Set("api-key", apiKey)
 
 	client := &http.Client{Timeout: 300 * time.Second}
 	resp, err := client.Do(req)
@@ -1809,7 +1780,7 @@ func ttsCreateTaskHandler(c *gin.Context) {
 		req.Voice = TTSVoice
 	}
 	if req.Model == "" {
-		req.Model = "local"
+		req.Model = "doubao-tts"
 	}
 
 	// 并发任务配额：超出时直接拒绝，避免同时跑多个任务把 TTS 端限流/内存打爆
@@ -1981,7 +1952,7 @@ func processTTSTask(taskID uint, chunks []string) {
 			case isDoubaoModel(task.Model):
 				audioData, err = callDoubaoTTS(chunkText, task.Voice, task.Speed)
 			default:
-				audioData, err = callTTSAPI(chunkText, task.Speed, task.Voice)
+				err = fmt.Errorf("未知的 TTS 模型: %s", task.Model)
 			}
 
 			results[idx] = chunkResult{audio: audioData, err: err}
@@ -2189,20 +2160,6 @@ func ttsListTasksHandler(c *gin.Context) {
 
 func ttsModelsHandler(c *gin.Context) {
 	models := []map[string]interface{}{
-		{
-			"id":   "local",
-			"name": "本地 TTS",
-			"voices": []map[string]string{
-				{"id": "zh_female_wenroutaozi_uranus_bigtts", "name": "温柔桃子（升级版）"},
-				{"id": "zh_male_chunhou_uranus_bigtts", "name": "醇厚男声"},
-				{"id": "zh_female_tianmei_uranus_bigtts", "name": "甜美女声"},
-				{"id": "zh_male_hunhou_uranus_bigtts", "name": "浑厚男声"},
-			},
-			"supports_style":     false,
-			"supports_speed":     true,
-			"max_text_length":    MaxChunkSize,
-			"needs_segmentation": true,
-		},
 		{
 			"id":   "mimo-tts",
 			"name": "MiMo TTS 2.5（预置音色）",
