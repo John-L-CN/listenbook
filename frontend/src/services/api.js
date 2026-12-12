@@ -4,6 +4,8 @@ import axios from 'axios'
 const DEFAULT_TIMEOUT = 30000
 const LONG_TIMEOUT = 180000
 const DOWNLOAD_TIMEOUT = 600000
+// PDF 绘本上传 + 大模型生成讲读稿：整条链路（抽文/出图/推理）可能好几分钟
+const PDF_STORY_TIMEOUT = 900000
 
 const api = axios.create({
   baseURL: '/api',
@@ -139,6 +141,48 @@ export default {
       timeout: DOWNLOAD_TIMEOUT
     })
   },
+  // 站点品牌（公开接口，首页/布局页渲染名称与 Logo）
+  getSite() {
+    return api.get('/site')
+  },
+
+  // 后台设置中心
+  getSettings() {
+    return api.get('/admin/settings')
+  },
+  updateSettings(payload) {
+    return api.put('/admin/settings', payload)
+  },
+  uploadLogo(formData) {
+    return api.post('/admin/settings/logo', formData)
+  },
+  resetLogo() {
+    return api.delete('/admin/settings/logo')
+  },
+  testLLM() {
+    // 测试会真的发一次最小推理请求，给足超时
+    return api.post('/admin/settings/llm/test', null, { timeout: LONG_TIMEOUT })
+  },
+
+  // MiMo TTS 密钥（TTS 页面内填写）
+  getMimoKey() {
+    return api.get('/tts/mimo/key')
+  },
+  updateMimoKey(apiKey) {
+    return api.put('/tts/mimo/key', { api_key: apiKey })
+  },
+  testMimoKey() {
+    return api.post('/tts/mimo/key/test', null, { timeout: LONG_TIMEOUT })
+  },
+
+  // PDF 绘本 → 大模型讲读稿
+  generateStoryFromPDF(formData, onProgress) {
+    return api.post('/tts/pdf-story', formData, {
+      timeout: PDF_STORY_TIMEOUT,
+      onUploadProgress: onProgress
+    })
+  },
+
   generateTTS(payload) {
     return api.post('/tts/generate', payload, { timeout: LONG_TIMEOUT })
   },

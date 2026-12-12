@@ -8,10 +8,10 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <div class="text-center mb-12">
             <h1 class="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold text-strong mb-4 sm:mb-6">
-              <span class="bg-gradient-to-r from-pink-400 via-purple-400 to-purple-500 bg-clip-text text-transparent">芽芽的专属有声书</span>
+              <span class="bg-gradient-to-r from-pink-400 via-purple-400 to-purple-500 bg-clip-text text-transparent">{{ site.name }}</span>
             </h1>
             <p class="text-xl text-muted max-w-2xl mx-auto mb-8">
-              芽芽爸讲故事，陪伴芽芽快乐成长
+              {{ site.subtitle || '陪孩子快乐听书' }}
             </p>
             
             <div class="max-w-2xl mx-auto">
@@ -202,6 +202,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import Layout from '../components/Layout.vue'
 import api from '../services/api'
+import { site } from '../stores/site'
 
 const albums = ref([])
 const loading = ref(true)

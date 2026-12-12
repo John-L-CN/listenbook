@@ -6,6 +6,7 @@ import AlbumManage from '../views/AlbumManage.vue'
 import ChapterManage from '../views/ChapterManage.vue'
 import AdminLogin from '../views/AdminLogin.vue'
 import TTSGenerate from '../views/TTSGenerate.vue'
+import Settings from '../views/Settings.vue'
 
 const routes = [
   {
@@ -46,6 +47,12 @@ const routes = [
     path: '/admin/tts',
     name: 'TTSGenerate',
     component: TTSGenerate,
+    meta: { requiresAuth: true }
+  },
+  {
+    path: '/admin/settings',
+    name: 'Settings',
+    component: Settings,
     meta: { requiresAuth: true }
   },
   {
