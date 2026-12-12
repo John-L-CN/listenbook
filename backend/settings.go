@@ -42,14 +42,14 @@ const (
 )
 
 const (
-	defaultSiteName     = "芽芽的专属有声书"
-	defaultSiteSubtitle = "芽芽爸讲故事"
+	defaultSiteName     = "我的有声书"
+	defaultSiteSubtitle = "自托管有声书"
 	// defaultLLMEndpoint / defaultLLMModel 只是让首次配置能一键跑通，可在后台改成任意 OpenAI 兼容端点
 	defaultLLMEndpoint = "https://api.xiaomimimo.com/v1"
 	defaultLLMModel    = "mimo-v2.6-pro"
 	defaultLLMMaxPages = 20
 	// defaultPDFPrompt 绘本讲读的默认提示词（后台可改）
-	defaultPDFPrompt = "完整的讲一下这个绘本，讲给 5 岁儿童芽芽听，绘本里好多话没有写是谁说的，要加上xx说：。"
+	defaultPDFPrompt = "完整的讲一下这个绘本，讲给孩子听，绘本里好多话没有写是谁说的，要加上xx说：。"
 )
 
 // MimoConsoleURL 前端「生成 API」按钮跳转的控制台地址
