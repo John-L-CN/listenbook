@@ -209,14 +209,43 @@ async function refreshQRIfExpired() {
   return false;
 }
 
+// ---- 后端鉴权：用密码换会话令牌，避免每次请求都明文传递管理密码 ----
+let authToken = '';
+let authTokenAt = 0;
+const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+
+async function getToken(force = false) {
+  if (!force && authToken && Date.now() - authTokenAt < TOKEN_TTL_MS) return authToken;
+  const r = await fetch(BACKEND_URL + '/api/auth', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: ADMIN_PASSWORD }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) throw new Error('后端鉴权失败: HTTP ' + r.status);
+  const data = await r.json();
+  if (!data || !data.token) throw new Error('后端未返回 token');
+  authToken = data.token;
+  authTokenAt = Date.now();
+  return authToken;
+}
+
 async function saveCookies(cookies) {
   const cookieStr = cookies.map(c => c.name + '=' + c.value).join('; ');
   const payload = JSON.stringify({ cookie: cookieStr });
-  const r = await fetch(BACKEND_URL + '/api/tts/doubao/cookie', {
+
+  const put = async (token) => fetch(BACKEND_URL + '/api/tts/doubao/cookie', {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + ADMIN_PASSWORD },
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
     body: payload,
+    signal: AbortSignal.timeout(20000),
   });
+
+  let r = await put(await getToken());
+  if (r.status === 401) {
+    // 令牌过期：刷新一次令牌后重试，避免长期运行的 sidecar 突然写不了 Cookie
+    r = await put(await getToken(true));
+  }
   const text = await r.text();
   log('cookie saved -> backend ' + r.status + ' ' + text.slice(0, 120));
   return r.ok;
@@ -293,6 +322,9 @@ const server = http.createServer(async (req, res) => {
     return json(res, 500, { error: String(e).slice(0, 200) });
   }
 });
+
+process.on('unhandledRejection', (e) => log('unhandledRejection:', String(e).slice(0, 200)));
+process.on('uncaughtException', (e) => log('uncaughtException:', String(e).slice(0, 200)));
 
 server.listen(PORT, () => log('browser-login sidecar listening on :' + PORT));
 process.on('SIGTERM', async () => { await stopLogin(); process.exit(0); });

@@ -17,6 +17,17 @@ services:
       - CORS_ORIGINS=${CORS_ORIGINS:-}
       # 启用 browser-login sidecar 后，前端才会出现「浏览器扫码」入口
       - BROWSER_QR_URL=${BROWSER_QR_URL:-}
+      # 并发与可观测性调优（见 README「配置」表）
+      - TTS_MAX_TASKS=${TTS_MAX_TASKS:-2}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+      - SQL_LOG_LEVEL=${SQL_LOG_LEVEL:-}
+      - DOUBAO_DEBUG=${DOUBAO_DEBUG:-0}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
 
   frontend:
     build: ./frontend
@@ -25,7 +36,8 @@ services:
     ports:
       - "8080:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
   # 可选：用真实 Chromium 完成豆包扫码登录（docker compose --profile browser up -d）

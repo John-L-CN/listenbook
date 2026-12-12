@@ -175,7 +175,7 @@
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Layout from '../components/Layout.vue'
-import api from '../services/api'
+import api, { parseDownloadFilename, saveBlob } from '../services/api'
 import playerStore from '../stores/player'
 
 const route = useRoute()
@@ -231,22 +231,12 @@ const playChapter = (chapter) => {
 
 const downloadAlbum = async () => {
   if (!album.value) return
-  
+
   try {
     isDownloading.value = true
     const response = await api.downloadAlbum(album.value.id)
-    
-    const url = window.URL.createObjectURL(new Blob([response.data]))
-    const link = document.createElement('a')
-    link.href = url
-    
-    const sanitizedTitle = album.value.title.replace(/[\/\\:*?"<>|]/g, '_')
-    link.setAttribute('download', `${sanitizedTitle}.zip`)
-    
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
+    const fallback = `${album.value.title.replace(/[\/\\:*?"<>|]/g, '_')}.zip`
+    saveBlob(response.data, parseDownloadFilename(response.headers?.['content-disposition'], fallback))
   } catch (error) {
     console.error('Failed to download album:', error)
     alert('下载失败，请稍后重试')
@@ -285,31 +275,8 @@ const downloadSingleChapter = async (chapter) => {
   try {
     isDownloading.value = true
     const response = await api.downloadChapter(chapter.id)
-    
-    const url = window.URL.createObjectURL(new Blob([response.data]))
-    const link = document.createElement('a')
-    link.href = url
-    
-    const sanitizedTitle = chapter.title.replace(/[\/\\:*?"<>|]/g, '_')
-    let filename = `${sanitizedTitle}.mp3`
-    const disposition = response.headers['content-disposition']
-    if (disposition) {
-      const utf8Match = disposition.match(/filename\*=UTF-8''(.+?)(?:;|$)/)
-      if (utf8Match) {
-        filename = decodeURIComponent(utf8Match[1])
-      } else {
-        const asciiMatch = disposition.match(/filename="(.+?)"/)
-        if (asciiMatch) {
-          filename = asciiMatch[1]
-        }
-      }
-    }
-    link.setAttribute('download', filename)
-    
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
+    const fallback = `${chapter.title.replace(/[\/\\:*?"<>|]/g, '_')}.mp3`
+    saveBlob(response.data, parseDownloadFilename(response.headers?.['content-disposition'], fallback))
   } catch (error) {
     console.error('Failed to download chapter:', error)
     alert('下载失败，请稍后重试')
@@ -324,22 +291,10 @@ const downloadSelectedChapters = async () => {
   try {
     isDownloading.value = true
     const response = await api.downloadChapters(selectedChapters.value, album.value?.title)
-    
-    const url = window.URL.createObjectURL(new Blob([response.data]))
-    const link = document.createElement('a')
-    link.href = url
-    
-    let zipName = 'selected_chapters.zip'
-    if (album.value) {
-      const sanitizedTitle = album.value.title.replace(/[\/\\:*?"<>|]/g, '_')
-      zipName = `${sanitizedTitle}_selected.zip`
-    }
-    link.setAttribute('download', zipName)
-    
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    window.URL.revokeObjectURL(url)
+    const fallback = album.value
+      ? `${album.value.title.replace(/[\/\\:*?"<>|]/g, '_')}_selected.zip`
+      : 'selected_chapters.zip'
+    saveBlob(response.data, parseDownloadFilename(response.headers?.['content-disposition'], fallback))
   } catch (error) {
     console.error('Failed to download selected chapters:', error)
     alert('下载失败，请稍后重试')
@@ -393,12 +348,10 @@ onMounted(async () => {
   }
 
   try {
-    const [albumResponse, chaptersResponse] = await Promise.all([
-      api.getAlbum(albumId),
-      api.getAlbumChapters(albumId)
-    ])
+    // getAlbum 已内联返回 chapters，无需再请求一次章节列表
+    const albumResponse = await api.getAlbum(albumId)
     album.value = albumResponse.data
-    chapters.value = albumResponse.data.chapters || chaptersResponse.data
+    chapters.value = albumResponse.data.chapters || []
     
     // 如果有传入 chapterId，自动播放该章节
     if (props.chapterId) {

@@ -16,6 +16,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -35,7 +36,9 @@ func resolveBrowserQRURL() string {
 
 func browserQREnabled() bool { return BrowserQRURL != "" }
 
-var browserQRClient = &http.Client{Timeout: 120 * time.Second}
+// 启动浏览器要 goto + 等二维码渲染，实测 30~70 秒；超时留足余量，
+// 前端 api.js 对该接口也放宽到 180 秒，两侧必须一致才不至于误报失败
+var browserQRClient = &http.Client{Timeout: 180 * time.Second}
 
 type browserQRState struct {
 	Session string `json:"session"`
@@ -114,7 +117,7 @@ func browserQRStatusHandler(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 	path := "/status"
 	if req.Session != "" {
-		path += "?session=" + req.Session
+		path += "?session=" + url.QueryEscape(req.Session)
 	}
 	st, err := browserQRCall(http.MethodGet, path)
 	if err != nil {

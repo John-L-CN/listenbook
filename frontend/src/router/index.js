@@ -47,6 +47,11 @@ const routes = [
     name: 'TTSGenerate',
     component: TTSGenerate,
     meta: { requiresAuth: true }
+  },
+  {
+    // 未匹配的路径回首页，避免刷新深链接时出现空白页
+    path: '/:pathMatch(.*)*',
+    redirect: '/'
   }
 ]
 
@@ -56,11 +61,13 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => {
+  if (!to.meta.requiresAuth) return true
+
   const token = localStorage.getItem('auth_token')
-  
-  if (to.meta.requiresAuth && !token) {
-    return '/admin/login'
+  if (!token) {
+    return { path: '/admin/login', query: { redirect: to.fullPath } }
   }
+  return true
 })
 
 export default router

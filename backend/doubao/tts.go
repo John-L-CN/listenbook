@@ -35,14 +35,24 @@ const (
 	DefaultPitch    = 0
 
 	// 当前豆包 TTS WebSocket 需要携带的参数（TT Account SDK 4.1.x 协议）
-	DefaultFormat     = "aac"
+	DefaultFormat      = "aac"
 	DefaultVersionCode = 20800
-	DefaultPCVersion  = "2.46.3"
+	DefaultPCVersion   = "2.46.3"
 
 	MaxRetries       = 2
 	BaseTimeoutMs    = 30000
 	TimeoutPerCharMs = 100
 )
+
+// doubaoDebug 逐帧调试日志开关（DOUBAO_DEBUG=1 开启），
+// 默认关闭：每次合成几十条事件日志会把容器 stdout 冲爆
+var doubaoDebug = os.Getenv("DOUBAO_DEBUG") == "1"
+
+func debugf(format string, args ...interface{}) {
+	if doubaoDebug {
+		log.Printf(format, args...)
+	}
+}
 
 type Voice struct {
 	ID           string   `json:"id"`
@@ -183,13 +193,21 @@ func DefaultVoices() []Voice {
 }
 
 func (t *DoubaoTTS) GetVoices() []Voice {
-	return t.voices
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make([]Voice, len(t.voices))
+	copy(out, t.voices)
+	return out
 }
 
+// FindVoiceByID 返回副本指针，避免调用方持有切片内部元素的引用（LoadVoices 可能整体替换切片）
 func (t *DoubaoTTS) FindVoiceByID(styleID string) *Voice {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	for i := range t.voices {
 		if t.voices[i].StyleID == styleID || t.voices[i].ID == styleID {
-			return &t.voices[i]
+			v := t.voices[i]
+			return &v
 		}
 	}
 	return nil
@@ -254,8 +272,8 @@ func (t *DoubaoTTS) buildHeaders() http.Header {
 	headers.Set("Accept-Encoding", "gzip, deflate")
 	headers.Set("Cache-Control", "no-cache")
 	headers.Set("User-Agent", t.generateUserAgent())
-	if t.config.Cookie != "" {
-		headers.Set("Cookie", t.config.Cookie)
+	if c := t.cookie(); c != "" {
+		headers.Set("Cookie", c)
 	}
 	return headers
 }
@@ -426,20 +444,31 @@ func (t *DoubaoTTS) generateSpeechOnce(text string, speaker string, speed float6
 
 	log.Printf("[DoubaoTTS] 发送TTS请求成功，等待响应...")
 
+	// audioChunks 由读协程写入、主协程读取：用互斥锁避免 data race
+	// （超时提前返回时读协程可能仍在追加，必须串行化）
 	var audioChunks [][]byte
+	var audioMu sync.Mutex
 	done := make(chan struct{})
 	errChan := make(chan error, 1)
 
+	snapshotAudio := func() (chunks [][]byte) {
+		audioMu.Lock()
+		defer audioMu.Unlock()
+		out := make([][]byte, len(audioChunks))
+		copy(out, audioChunks)
+		return out
+	}
+
 	// handleEvent 处理 JSON 事件；返回 true 表示应结束接收（finish/error）
 	handleEvent := func(msgData []byte) bool {
-		log.Printf("[DoubaoTTS] 收到事件消息: %s", string(msgData))
+		debugf("[DoubaoTTS] 收到事件消息: %s", string(msgData))
 		var event wsEvent
 		if err := json.Unmarshal(msgData, &event); err != nil {
 			log.Printf("[DoubaoTTS] 解析事件失败: %v", err)
 			return false
 		}
 
-		log.Printf("[DoubaoTTS] 事件类型=%s, code=%d, msg=%s", event.Event, event.Code, event.Message)
+		debugf("[DoubaoTTS] 事件类型=%s, code=%d, msg=%s", event.Event, event.Code, event.Message)
 
 		switch event.Event {
 		case "open_success":
@@ -517,29 +546,44 @@ func (t *DoubaoTTS) generateSpeechOnce(text string, speaker string, speed float6
 						continue
 					}
 				}
+				audioMu.Lock()
 				audioChunks = append(audioChunks, msgData)
+				audioMu.Unlock()
 			}
 		}
 	}()
 
+	timedOut := false
 	select {
 	case err := <-errChan:
 		return nil, err
 	case <-time.After(timeout):
-		if len(audioChunks) > 0 {
+		if len(snapshotAudio()) > 0 {
 			log.Printf("[DoubaoTTS] TTS生成超时，但已收到部分音频数据")
+			timedOut = true
 		} else {
 			return nil, &TTSError{Type: "TIMEOUT", Message: "TTS生成整体超时"}
 		}
 	case <-done:
 	}
 
-	if len(audioChunks) == 0 {
+	if timedOut {
+		// 先关闭连接等读协程退出，再读取分片，保证数据完整且无并发读写
+		_ = conn.Close()
+		<-done
+	}
+
+	chunks := snapshotAudio()
+	if len(chunks) == 0 {
 		return nil, &TTSError{Type: "NO_AUDIO", Message: "未接收到音频数据"}
 	}
 
-	var allAudio []byte
-	for _, chunk := range audioChunks {
+	total := 0
+	for _, chunk := range chunks {
+		total += len(chunk)
+	}
+	allAudio := make([]byte, 0, total)
+	for _, chunk := range chunks {
 		allAudio = append(allAudio, chunk...)
 	}
 
@@ -786,7 +830,9 @@ func (t *DoubaoTTS) LoadVoices(path string) error {
 	if err != nil {
 		return err
 	}
+	t.mu.Lock()
 	t.voices = voices
+	t.mu.Unlock()
 	return nil
 }
 
@@ -797,7 +843,16 @@ func (t *DoubaoTTS) SetCookie(cookie string) {
 }
 
 func (t *DoubaoTTS) GetConfig() TTSConfig {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	return t.config
+}
+
+// cookie 读取当前 Cookie（SetCookie 会并发改写，必须加锁）
+func (t *DoubaoTTS) cookie() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.config.Cookie
 }
 
 func (t *DoubaoTTS) TestConnection() error {
