@@ -355,7 +355,9 @@ const restoreProgress = async (chapter) => {
       p = res.data?.progress || 0
     } catch (e) { /* 恢复失败不阻塞播放 */ }
   }
-  if (p > 0 && sound.value && currentChapterId === chapter.id && lastInitializedChapterId === chapter.id) {
+  const alive = () => sound.value && currentChapterId === chapter.id && lastInitializedChapterId === chapter.id
+  // 只在还没开始播放时回跳：网络请求返回前用户可能已经手动 seek，不能被旧进度拽回去
+  if (p > 0 && alive() && (sound.value.seek() || 0) === 0) {
     sound.value.seek(p)
     currentTime.value = p
     playerStore.state.currentTime = p

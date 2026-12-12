@@ -491,7 +491,8 @@ const estimatedChunks = computed(() => {
   }
   if (model && model.max_text_length) {
     if (len <= model.max_text_length) return 1
-    return Math.ceil(len / (model.max_text_length - 100))
+    // 预留 100 字给分段边界余量，且保证除数不小于 1
+    return Math.ceil(len / Math.max(1, model.max_text_length - 100))
   }
   if (len <= 1400) return 1
   return Math.ceil(len / 1300)
@@ -653,7 +654,11 @@ const startBrowserQRPolling = () => {
         qrPollError.value = d.error || '浏览器扫码失败'
       }
     } catch (err) {
-      qrPollError.value = err.response?.data?.error || err.message || '浏览器扫码轮询失败'
+      if (err.code === 'ECONNABORTED') {
+        qrPollError.value = '轮询超时，正在重试…'
+      } else {
+        qrPollError.value = err.response?.data?.error || err.message || '浏览器扫码轮询失败'
+      }
     }
   }, 3000)
 }

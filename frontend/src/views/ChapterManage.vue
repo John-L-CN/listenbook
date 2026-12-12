@@ -340,12 +340,10 @@ const form = ref({
 const loadData = async () => {
   loading.value = true
   try {
-    const [albumRes, chaptersRes] = await Promise.all([
-      api.getAlbum(route.params.id),
-      api.getAlbumChapters(route.params.id)
-    ])
+    // getAlbum 已内联返回排好序的 chapters，省掉一次章节接口请求
+    const albumRes = await api.getAlbum(route.params.id)
     album.value = albumRes.data
-    chapters.value = chaptersRes.data
+    chapters.value = albumRes.data.chapters || []
     rowEls.value = []
   } catch (error) {
     console.error('Failed to load data:', error)

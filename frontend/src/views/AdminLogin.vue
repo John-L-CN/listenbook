@@ -47,10 +47,11 @@
 
 <script setup>
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import api from '../services/api'
 
 const router = useRouter()
+const route = useRoute()
 const password = ref('')
 const loading = ref(false)
 const error = ref('')
@@ -58,15 +59,26 @@ const error = ref('')
 const handleLogin = async () => {
   loading.value = true
   error.value = ''
-  
+
   try {
     const res = await api.auth(password.value)
-    if (res.data.success) {
+    if (res.data?.success && res.data?.token) {
       localStorage.setItem('auth_token', res.data.token)
-      router.push('/admin')
+      const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/admin'
+      // 只允许站内相对路径，避免开放重定向
+      router.push(redirect.startsWith('/') ? redirect : '/admin')
+    } else {
+      error.value = '登录失败，请重试'
     }
   } catch (err) {
-    error.value = err.response?.data?.error || '登录失败，请重试'
+    const remaining = err.response?.data?.remaining_attempt
+    if (err.response?.status === 429) {
+      error.value = err.response?.data?.error || '尝试次数过多，请稍后再试'
+    } else if (typeof remaining === 'number') {
+      error.value = `密码错误，还可尝试 ${remaining} 次`
+    } else {
+      error.value = err.response?.data?.error || '登录失败，请重试'
+    }
   } finally {
     loading.value = false
   }
