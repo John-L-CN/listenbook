@@ -3,11 +3,13 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -16,12 +18,15 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -108,9 +113,60 @@ const (
 
 const (
 	// 豆包直连 WS 单次请求约 60 秒合成上限（约 1100 字），取 800 字留有安全余量
-	DoubaoMaxTextLen    = 800
+	DoubaoMaxTextLen   = 800
 	DoubaoMinChunkSize = 300
 )
+
+// ---- TTS 任务并发控制 ----
+// 单任务内并行合成的分片数；同时允许排队执行的任务数由 TTS_MAX_TASKS 控制（默认 2）
+var (
+	// taskRecoverWindow 重启恢复的时间窗口
+	taskRecoverWindow   = 6 * time.Hour
+	ttsChunkConcurrency = 2
+	ttsTaskConcurrency  = resolveTTSConcurrency()
+	ttsTaskSem          = make(chan struct{}, ttsTaskConcurrency)
+)
+
+// resolveTTSConcurrency 读取 TTS_MAX_TASKS（1~8），默认 2
+func resolveTTSConcurrency() int {
+	n := 2
+	if v := strings.TrimSpace(os.Getenv("TTS_MAX_TASKS")); v != "" {
+		if parsed, err := strconv.Atoi(v); err == nil && parsed > 0 {
+			n = parsed
+		}
+	}
+	if n > 8 {
+		n = 8
+	}
+	return n
+}
+
+// acquireTTSSlot 非阻塞占位：任务队列已满时返回 false
+func acquireTTSSlot() bool {
+	select {
+	case ttsTaskSem <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+// releaseTTSSlot 归还任务配额
+func releaseTTSSlot() {
+	select {
+	case <-ttsTaskSem:
+	default:
+	}
+}
+
+// isKnownTTSModel 校验模型名，避免未知值被当成「本地 TTS」静默执行
+func isKnownTTSModel(model string) bool {
+	switch model {
+	case "local", "mimo-tts", "mimo-voicedesign", "doubao-tts":
+		return true
+	}
+	return false
+}
 
 var doubaoTTS *doubao.DoubaoTTS
 var qrLoginMgr *doubao.QRLoginManager
@@ -128,9 +184,11 @@ func initDoubaoTTS() {
 		log.Println("WARNING: DOUBAO_COOKIE 未设置且无已保存 Cookie，豆包直连 TTS 需在页面扫码登录后使用")
 	}
 
+	// OutputDir 默认留空：分段音频直接以字节返回给任务管线，
+	// 之前写成 data/audio 会在每次合成后留下永不引用的 tts_<hash>.* 废文件
 	doubaoTTS = doubao.NewDoubaoTTS(doubao.TTSConfig{
 		Cookie:    cookie,
-		OutputDir: "./data/audio",
+		OutputDir: strings.TrimSpace(os.Getenv("DOUBAO_OUTPUT_DIR")),
 	})
 
 	log.Println("Doubao TTS module initialized")
@@ -187,6 +245,17 @@ var allowedAudioExts = map[string]bool{
 const (
 	maxCoverSize = 10 << 20  // 封面 ≤ 10MB
 	maxAudioSize = 500 << 20 // 音频 ≤ 500MB（nginx client_max_body_size 已设 500M）
+)
+
+// ---- 请求体与结果集上限：防止超大输入把内存、SQLite 和第三方 TTS 打爆 ----
+const (
+	maxTitleRunes       = 200     // 专辑/章节标题
+	maxDescriptionRunes = 5000    // 专辑描述
+	maxSearchRunes      = 100     // 搜索关键词
+	searchAlbumLimit    = 100     // 搜索返回专辑上限
+	searchChapterLimit  = 200     // 搜索返回章节上限
+	maxReorderItems     = 5000    // 一次排序涉及的章节数
+	maxTTSTextRunes     = 200_000 // 单次 TTS 任务文本上限（约 20 万字）
 )
 
 // validateUpload 校验扩展名、文件头魔数与大小
@@ -269,22 +338,23 @@ func main() {
 	initDB()
 	initDoubaoTTS()
 	recoverInterruptedTasks()
+	startLoginPruner()
 
-	r := gin.Default()
+	r := gin.New()
+	r.Use(gin.Logger(), gin.Recovery())
 
 	// CORS：同源请求（Origin 与请求 Host 一致，覆盖任意反代域名）直接放行；
 	// 跨域请求校验白名单（CORS_ORIGINS 环境变量 / 默认列表），避免误伤合法部署入口
 	r.Use(corsMiddleware())
 
-	r.Static("/static/covers", "./data/covers")
-	r.Static("/static/audio", "./data/audio")
+	setupTrustedProxies(r)
 
-	r.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{
-			"status":  "ok",
-			"message": "ListenBook Backend is running",
-		})
-	})
+	// 静态资源带缓存头：封面/音频文件名均为 UUID，内容不会原地变更，可强缓存
+	static := r.Group("/static", staticCacheMiddleware)
+	static.Static("/covers", "./data/covers")
+	static.Static("/audio", "./data/audio")
+
+	r.GET("/health", healthHandler)
 
 	api := r.Group("/api")
 	{
@@ -296,6 +366,7 @@ func main() {
 		})
 
 		api.POST("/auth", authHandler)
+		api.POST("/auth/renew", authMiddleware, tokenRenewHandler)
 
 		albums := api.Group("/albums")
 		{
@@ -345,133 +416,103 @@ func main() {
 		}
 	}
 
-	log.Println("Server starting on :3000")
-	r.Run(":3000")
+	log.Println("Server starting on " + listenAddr())
+	if err := runServer(r); err != nil {
+		log.Fatalf("HTTP 服务退出: %v", err)
+	}
+	log.Println("Server stopped")
 }
 
-func authMiddleware(c *gin.Context) {
-	authHeader := c.GetHeader("Authorization")
-	if authHeader == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Authorization header required"})
-		c.Abort()
-		return
+// listenAddr 监听地址：默认 :3000，可用 PORT 覆盖（容器内端口映射不一致时有用）
+func listenAddr() string {
+	if p := strings.TrimSpace(os.Getenv("PORT")); p != "" {
+		return ":" + p
+	}
+	return ":3000"
+}
+
+// setupTrustedProxies 只信任内网/回环反代，避免客户端伪造 X-Forwarded-For 绕过登录限流
+func setupTrustedProxies(r *gin.Engine) {
+	proxies := []string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
+	if env := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); env != "" {
+		proxies = nil
+		for _, p := range strings.Split(env, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				proxies = append(proxies, p)
+			}
+		}
+	}
+	if err := r.SetTrustedProxies(proxies); err != nil {
+		log.Printf("WARNING: 受信反代配置无效(%v)，改用仅信任回环", err)
+		_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1"})
+	}
+}
+
+// runServer 启动 HTTP 服务并支持优雅退出（SIGTERM/SIGINT 后停止接收新请求）
+func runServer(handler http.Handler) error {
+	srv := &http.Server{
+		Addr:              listenAddr(),
+		Handler:           handler,
+		ReadHeaderTimeout: 15 * time.Second,
+		// 不设 WriteTimeout：整专辑 ZIP 下载与批量上传可能持续数分钟
 	}
 
-	token := strings.TrimPrefix(authHeader, "Bearer ")
-	if token != AdminPassword {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid password"})
-		c.Abort()
-		return
-	}
+	errCh := make(chan error, 1)
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+			return
+		}
+		errCh <- nil
+	}()
 
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(stop)
+
+	select {
+	case err := <-errCh:
+		return err
+	case sig := <-stop:
+		log.Printf("收到信号 %v，开始优雅退出…", sig)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(ctx); err != nil {
+			return err
+		}
+		return <-errCh
+	}
+}
+
+// staticCacheMiddleware 静态资源缓存策略：UUID 命名的封面/音频可长期缓存
+func staticCacheMiddleware(c *gin.Context) {
+	if strings.HasPrefix(c.Request.URL.Path, "/static/audio/") {
+		c.Header("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		c.Header("Cache-Control", "public, max-age=604800")
+	}
 	c.Next()
 }
 
-// 登录限流：同一 IP 1 分钟内失败 ≥5 次则锁定 5 分钟
-type loginBucket struct {
-	failCount   int
-	windowStart time.Time
-	lockedUntil time.Time
-}
-
-var loginAttempts = struct {
-	sync.Mutex
-	m map[string]*loginBucket
-}{m: make(map[string]*loginBucket)}
-
-func checkLoginAllowed(ip string) (allowed bool, retryAfter int) {
-	loginAttempts.Lock()
-	defer loginAttempts.Unlock()
-
-	b := loginAttempts.m[ip]
-	if b == nil {
-		b = &loginBucket{windowStart: time.Now()}
-		loginAttempts.m[ip] = b
-	}
-	now := time.Now()
-	if !b.lockedUntil.IsZero() && now.Before(b.lockedUntil) {
-		return false, int(time.Until(b.lockedUntil).Seconds())
-	}
-	if now.Sub(b.windowStart) > time.Minute {
-		b.failCount = 0
-		b.windowStart = now
-		b.lockedUntil = time.Time{}
-	}
-	return true, 0
-}
-
-func recordLoginFail(ip string) {
-	loginAttempts.Lock()
-	defer loginAttempts.Unlock()
-
-	b := loginAttempts.m[ip]
-	if b == nil {
-		b = &loginBucket{windowStart: time.Now()}
-		loginAttempts.m[ip] = b
-	}
-	now := time.Now()
-	if now.Sub(b.windowStart) > time.Minute {
-		b.failCount = 0
-		b.windowStart = now
-	}
-	b.failCount++
-	if b.failCount >= 5 {
-		b.lockedUntil = now.Add(5 * time.Minute)
-		log.Printf("[Auth] IP %s 登录失败次数过多，已锁定 5 分钟", ip)
-	}
-}
-
-func recordLoginSuccess(ip string) {
-	loginAttempts.Lock()
-	defer loginAttempts.Unlock()
-	delete(loginAttempts.m, ip)
-}
-
-func clientIP(c *gin.Context) string {
-	// 优先取 X-Forwarded-For（nginx 反代场景），否则取 RemoteAddr
-	if xff := c.GetHeader("X-Forwarded-For"); xff != "" {
-		if i := strings.Index(xff, ","); i > 0 {
-			return strings.TrimSpace(xff[:i])
+// healthHandler 健康检查：附带数据库与 TTS 状态，便于排障和容器探活
+func healthHandler(c *gin.Context) {
+	status := "ok"
+	dbOK := true
+	if db == nil {
+		dbOK = false
+	} else {
+		var one int
+		if err := db.Raw("SELECT 1").Scan(&one).Error; err != nil {
+			dbOK = false
+			status = "degraded"
 		}
-		return strings.TrimSpace(xff)
 	}
-	return c.ClientIP()
-}
-
-func authHandler(c *gin.Context) {
-	var req struct {
-		Password string `json:"password" binding:"required"`
-	}
-
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	ip := clientIP(c)
-	allowed, retryAfter := checkLoginAllowed(ip)
-	if !allowed {
-		c.JSON(http.StatusTooManyRequests, gin.H{
-			"success":    false,
-			"error":      fmt.Sprintf("尝试次数过多，请 %d 秒后重试", retryAfter),
-			"retry_after": retryAfter,
-		})
-		return
-	}
-
-	if req.Password == AdminPassword {
-		recordLoginSuccess(ip)
-		c.JSON(http.StatusOK, gin.H{
-			"success": true,
-			"token":   AdminPassword,
-		})
-		return
-	}
-
-	recordLoginFail(ip)
-	c.JSON(http.StatusUnauthorized, gin.H{
-		"success": false,
-		"error":   "Invalid password",
+	c.JSON(http.StatusOK, gin.H{
+		"status":       status,
+		"message":      "ListenBook Backend is running",
+		"database":     dbOK,
+		"doubao_ready": doubaoTTS != nil,
+		"browser_qr":   browserQREnabled(),
 	})
 }
 
@@ -556,7 +597,7 @@ func initDB() {
 	db, err = gorm.Open(sqlite.Dialector{
 		Conn: sqlDB,
 	}, &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Info),
+		Logger: logger.Default.LogMode(sqlLogLevel()),
 	})
 	if err != nil {
 		log.Fatal("Failed to connect to database:", err)
@@ -571,6 +612,24 @@ func initDB() {
 	}
 
 	log.Println("Database migrated successfully")
+}
+
+// sqlLogLevel 生产环境只记慢查询/错误，避免 GORM 逐条 SQL 日志冲爆容器 stdout
+func sqlLogLevel() logger.LogLevel {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("SQL_LOG_LEVEL"))) {
+	case "info":
+		return logger.Info
+	case "warn":
+		return logger.Warn
+	case "error":
+		return logger.Error
+	case "silent":
+		return logger.Silent
+	}
+	if gin.Mode() == gin.DebugMode {
+		return logger.Info
+	}
+	return logger.Warn
 }
 
 func getAlbums(c *gin.Context) {
@@ -602,8 +661,8 @@ func getAlbum(c *gin.Context) {
 }
 
 func createAlbum(c *gin.Context) {
-	title := c.PostForm("title")
-	description := c.PostForm("description")
+	title := truncateRunes(c.PostForm("title"), maxTitleRunes)
+	description := truncateRunes(c.PostForm("description"), maxDescriptionRunes)
 
 	if title == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Title is required"})
@@ -653,8 +712,8 @@ func updateAlbum(c *gin.Context) {
 		return
 	}
 
-	title := c.PostForm("title")
-	description := c.PostForm("description")
+	title := truncateRunes(c.PostForm("title"), maxTitleRunes)
+	description := truncateRunes(c.PostForm("description"), maxDescriptionRunes)
 
 	if title != "" {
 		album.Title = title
@@ -705,31 +764,59 @@ func deleteAlbum(c *gin.Context) {
 	}
 
 	var chapters []models.Chapter
-	db.Where("album_id = ?", album.ID).Find(&chapters)
-	for _, chapter := range chapters {
-		if chapter.FilePath != "" {
-			oldPath := filepath.Join("data", "audio", filepath.Base(chapter.FilePath))
-			os.Remove(oldPath)
-		}
-	}
-
-	if album.CoverPath != "" && album.CoverPath != DefaultCoverPath {
-		oldPath := filepath.Join("data", "covers", filepath.Base(album.CoverPath))
-		os.Remove(oldPath)
-	}
-
-	if err := db.Delete(&album).Error; err != nil {
+	if err := db.Unscoped().Select("id", "file_path").
+		Where("album_id = ?", album.ID).Find(&chapters).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Album deleted successfully"})
+	chapterIDs := make([]uint, 0, len(chapters))
+	for _, chapter := range chapters {
+		chapterIDs = append(chapterIDs, chapter.ID)
+	}
+
+	// 章节/播放进度与专辑在同一事务内软删除，避免留下「孤儿章节」仍然出现在搜索与章节接口里
+	err := db.Transaction(func(tx *gorm.DB) error {
+		if len(chapterIDs) > 0 {
+			if err := tx.Where("chapter_id IN ?", chapterIDs).Delete(&models.PlayProgress{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("id IN ?", chapterIDs).Delete(&models.Chapter{}).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Delete(&album).Error
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	// 数据库提交成功后再删文件，失败最多留下无引用的孤儿文件，不会破坏数据一致性
+	for _, chapter := range chapters {
+		if chapter.FilePath != "" {
+			os.Remove(filepath.Join("data", "audio", filepath.Base(chapter.FilePath)))
+		}
+	}
+	if album.CoverPath != "" && album.CoverPath != DefaultCoverPath {
+		os.Remove(filepath.Join("data", "covers", filepath.Base(album.CoverPath)))
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Album deleted successfully", "deleted_chapters": len(chapterIDs)})
 }
 
 func getAlbumChapters(c *gin.Context) {
 	albumID := c.Param("id")
+
+	// 先确认专辑存在（未被软删除），否则历史遗留的孤儿章节仍会被查出来
+	var album models.Album
+	if err := db.Select("id").First(&album, albumID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Album not found"})
+		return
+	}
+
 	var chapters []models.Chapter
-	if err := db.Where("album_id = ?", albumID).Order("sort_order ASC").Find(&chapters).Error; err != nil {
+	if err := db.Where("album_id = ?", album.ID).Order("sort_order ASC").Find(&chapters).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -747,7 +834,7 @@ func addChapter(c *gin.Context) {
 		return
 	}
 
-	title := c.PostForm("title")
+	title := truncateRunes(c.PostForm("title"), maxTitleRunes)
 	if title == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Title is required"})
 		return
@@ -885,7 +972,7 @@ func updateChapter(c *gin.Context) {
 	contentType := c.GetHeader("Content-Type")
 
 	if strings.Contains(contentType, "multipart/form-data") {
-		title := c.PostForm("title")
+		title := truncateRunes(c.PostForm("title"), maxTitleRunes)
 		if title != "" {
 			chapter.Title = title
 		}
@@ -926,7 +1013,7 @@ func updateChapter(c *gin.Context) {
 		}
 		if err := c.ShouldBindJSON(&req); err == nil {
 			if req.Title != "" {
-				chapter.Title = req.Title
+				chapter.Title = truncateRunes(req.Title, maxTitleRunes)
 			}
 			if req.Duration > 0 {
 				chapter.Duration = req.Duration
@@ -968,24 +1055,41 @@ func reorderChapters(c *gin.Context) {
 	var req struct {
 		ChapterIDs []uint `json:"chapter_ids" binding:"required"`
 	}
-
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	for i, id := range req.ChapterIDs {
-		db.Model(&models.Chapter{}).Where("id = ?", id).Update("sort_order", i)
+	if len(req.ChapterIDs) > maxReorderItems {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("一次最多调整 %d 个章节的顺序", maxReorderItems)})
+		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "Chapters reordered successfully"})
+	// 单个事务内批量更新，避免中途失败造成顺序错乱
+	err := db.Transaction(func(tx *gorm.DB) error {
+		for i, id := range req.ChapterIDs {
+			if err := tx.Model(&models.Chapter{}).Where("id = ?", id).Update("sort_order", i).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "Chapters reordered successfully", "count": len(req.ChapterIDs)})
 }
 
 func getChapterProgress(c *gin.Context) {
 	chapterID := c.Param("id")
 	var progress models.PlayProgress
 	if err := db.Where("chapter_id = ?", chapterID).First(&progress).Error; err != nil {
-		c.JSON(http.StatusOK, gin.H{"progress": 0})
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusOK, gin.H{"progress": 0, "chapter_id": chapterID})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, progress)
@@ -996,76 +1100,107 @@ func saveChapterProgress(c *gin.Context) {
 	var req struct {
 		Progress int `json:"progress" binding:"required"`
 	}
-
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
-	var progress models.PlayProgress
-	err := db.Where("chapter_id = ?", chapterID).First(&progress).Error
-	if err == nil {
-		progress.Progress = req.Progress
-		progress.UpdatedAt = time.Now().Unix()
-		db.Save(&progress)
-	} else {
-		progress = models.PlayProgress{
-			ChapterID: func() uint {
-				id, _ := strconv.ParseUint(chapterID, 10, 32)
-				return uint(id)
-			}(),
-			Progress:  req.Progress,
-			CreatedAt: time.Now().Unix(),
-			UpdatedAt: time.Now().Unix(),
-		}
-		db.Create(&progress)
+	progress := req.Progress
+	if progress < 0 {
+		progress = 0
 	}
 
-	c.JSON(http.StatusOK, progress)
+	var chapter models.Chapter
+	if err := db.Select("id").First(&chapter, chapterID).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Chapter not found"})
+		return
+	}
+
+	now := time.Now().Unix()
+	var existing models.PlayProgress
+	err := db.Where("chapter_id = ?", chapter.ID).First(&existing).Error
+	switch {
+	case err == nil:
+		existing.Progress = progress
+		existing.UpdatedAt = now
+		if err := db.Save(&existing).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, existing)
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		row := models.PlayProgress{
+			ChapterID: chapter.ID,
+			Progress:  progress,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		if err := db.Create(&row).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, row)
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
 }
 
 func searchHandler(c *gin.Context) {
-	keyword := c.Query("q")
+	keyword := strings.TrimSpace(c.Query("q"))
 	if keyword == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Search keyword is required"})
 		return
 	}
+	if len([]rune(keyword)) > maxSearchRunes {
+		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("搜索关键词过长（上限 %d 字）", maxSearchRunes)})
+		return
+	}
 
-	log.Printf("Searching for keyword: %s", keyword)
-
-	searchPattern := "%" + keyword + "%"
+	// LIKE 通配符转义：用户输入的 % 和 _ 不应被当成通配符，避免全表扫描
+	searchPattern := "%" + escapeLike(keyword) + "%"
 
 	var albums []models.Album
-	if err := db.Where("title LIKE ? OR description LIKE ?", searchPattern, searchPattern).
+	if err := db.Where("title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\'", searchPattern, searchPattern).
 		Order("created_at DESC").
+		Limit(searchAlbumLimit).
 		Find(&albums).Error; err != nil {
 		log.Printf("Error searching albums: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-
-	log.Printf("Found %d albums", len(albums))
+	for i := range albums {
+		fillDefaultCover(&albums[i])
+	}
 
 	var chapters []models.Chapter
 	if err := db.Preload("Album").
-		Where("title LIKE ?", searchPattern).
+		Where("title LIKE ? ESCAPE '\\'", searchPattern).
 		Order("created_at DESC").
+		Limit(searchChapterLimit).
 		Find(&chapters).Error; err != nil {
 		log.Printf("Error searching chapters: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 
-	log.Printf("Found %d chapters", len(chapters))
-
-	for i := range chapters {
-		chapters[i].FilePathCamel = chapters[i].FilePath
+	// 专辑已被删除（软删除）时章节不再展示，防御历史遗留的孤儿数据
+	visibleChapters := make([]models.Chapter, 0, len(chapters))
+	for _, ch := range chapters {
+		ch.FilePathCamel = ch.FilePath
+		if ch.Album.ID != 0 {
+			visibleChapters = append(visibleChapters, ch)
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"albums":   albums,
-		"chapters": chapters,
+		"chapters": visibleChapters,
 	})
+}
+
+// escapeLike 转义 SQL LIKE 通配符（配合 ESCAPE '\' 使用）
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }
 
 func sanitizeFilename(filename string) string {
@@ -1075,6 +1210,19 @@ func sanitizeFilename(filename string) string {
 		result = strings.ReplaceAll(result, char, "_")
 	}
 	return result
+}
+
+// truncateRunes 按字符（而非字节）截断，避免中文被截成半个字符
+func truncateRunes(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if max <= 0 {
+		return s
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
 }
 
 func contentDispositionFilename(filename string) string {
@@ -1632,6 +1780,28 @@ func ttsCreateTaskHandler(c *gin.Context) {
 		return
 	}
 
+	req.Title = truncateRunes(req.Title, maxTitleRunes)
+	req.NewAlbum = truncateRunes(req.NewAlbum, maxTitleRunes)
+	req.Text = strings.TrimSpace(req.Text)
+	if req.Title == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "标题不能为空"})
+		return
+	}
+	if req.Text == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "文本不能为空"})
+		return
+	}
+	if n := len([]rune(req.Text)); n > maxTTSTextRunes {
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{
+			"error": fmt.Sprintf("文本过长（%d 字，上限 %d 字），请拆分后分批制作", n, maxTTSTextRunes),
+		})
+		return
+	}
+	if req.Model != "" && !isKnownTTSModel(req.Model) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "未知的 TTS 模型: " + req.Model})
+		return
+	}
+
 	if req.Speed <= 0 {
 		req.Speed = TTSSpeed
 	}
@@ -1641,6 +1811,21 @@ func ttsCreateTaskHandler(c *gin.Context) {
 	if req.Model == "" {
 		req.Model = "local"
 	}
+
+	// 并发任务配额：超出时直接拒绝，避免同时跑多个任务把 TTS 端限流/内存打爆
+	if !acquireTTSSlot() {
+		c.Header("Retry-After", "60")
+		c.JSON(http.StatusTooManyRequests, gin.H{
+			"error": fmt.Sprintf("已有 %d 个 TTS 任务在跑，请等当前任务完成后再提交", ttsTaskConcurrency),
+		})
+		return
+	}
+	slotHeld := true
+	defer func() {
+		if slotHeld {
+			releaseTTSSlot()
+		}
+	}()
 
 	var albumID uint
 	if req.AlbumID > 0 {
@@ -1698,6 +1883,8 @@ func ttsCreateTaskHandler(c *gin.Context) {
 		return
 	}
 
+	// 配额转交给后台任务，由 processTTSTask 结束时释放
+	slotHeld = false
 	go processTTSTask(task.ID, chunks)
 
 	c.JSON(http.StatusOK, gin.H{
@@ -1707,30 +1894,75 @@ func ttsCreateTaskHandler(c *gin.Context) {
 	})
 }
 
+// joinAudioParts 预分配容量后拼接音频分片，避免反复扩容拷贝
+func joinAudioParts(parts [][]byte) []byte {
+	total := 0
+	for _, p := range parts {
+		total += len(p)
+	}
+	buf := bytes.NewBuffer(make([]byte, 0, total))
+	for _, p := range parts {
+		buf.Write(p)
+	}
+	return buf.Bytes()
+}
+
 func processTTSTask(taskID uint, chunks []string) {
+	startTask := time.Now()
+
+	// 任务结束时归还并发配额（无论成功、失败还是 panic）
+	slotReleased := false
+	defer func() {
+		if !slotReleased {
+			slotReleased = true
+			releaseTTSSlot()
+		}
+	}()
+
+	// 单任务内出现 panic（第三方库/exec 异常）时标记任务失败，避免进程崩溃或任务永久卡在 processing
+	defer func() {
+		if r := recover(); r != nil {
+			msg := fmt.Sprintf("任务处理异常终止: %v", r)
+			log.Printf("[TTS] task=%d panic: %v\n%s", taskID, r, debug.Stack())
+			appendTaskLog(taskID, msg)
+			db.Model(&models.TTSTask{}).Where("id = ?", taskID).Updates(map[string]interface{}{
+				"status":     "failed",
+				"error":      msg,
+				"updated_at": time.Now().Unix(),
+			})
+		}
+	}()
+
 	db.Model(&models.TTSTask{}).Where("id = ?", taskID).Updates(map[string]interface{}{
 		"status":     "processing",
 		"updated_at": time.Now().Unix(),
 	})
-	appendTaskLog(taskID, fmt.Sprintf("任务开始处理，共 %d 段（2 线程并发合成）", len(chunks)))
+
+	workers := ttsChunkConcurrency
+	if workers > len(chunks) {
+		workers = len(chunks)
+	}
+	if workers < 1 {
+		workers = 1
+	}
+	appendTaskLog(taskID, fmt.Sprintf("任务开始处理，共 %d 段（%d 线程并发合成）", len(chunks), workers))
 
 	var task models.TTSTask
 	if err := db.First(&task, taskID).Error; err != nil {
 		return
 	}
 
-	// 2 线程并发合成：results[idx] 保存每段结果，完成后按顺序拼接
+	// results[idx] 由各自的 goroutine 写入，索引互不相同，无需加锁
 	type chunkResult struct {
 		audio []byte
 		err   error
 	}
 	results := make([]chunkResult, len(chunks))
-	sem := make(chan struct{}, 2)
+	sem := make(chan struct{}, workers)
 
 	var wg sync.WaitGroup
 	var completed atomic.Int32
 
-	startTask := time.Now()
 	for i, chunk := range chunks {
 		wg.Add(1)
 		go func(idx int, chunkText string) {
@@ -1743,11 +1975,12 @@ func processTTSTask(taskID uint, chunks []string) {
 
 			var audioData []byte
 			var err error
-			if isMimoModel(task.Model) {
+			switch {
+			case isMimoModel(task.Model):
 				audioData, err = callMimoTTSAPI(chunkText, task.Voice, task.Model, task.StyleInstruction)
-			} else if isDoubaoModel(task.Model) {
+			case isDoubaoModel(task.Model):
 				audioData, err = callDoubaoTTS(chunkText, task.Voice, task.Speed)
-			} else {
+			default:
 				audioData, err = callTTSAPI(chunkText, task.Speed, task.Voice)
 			}
 
@@ -1758,6 +1991,7 @@ func processTTSTask(taskID uint, chunks []string) {
 			} else {
 				appendTaskLog(taskID, fmt.Sprintf("第 %d/%d 段完成（用时 %ds）", idx+1, len(chunks), int(time.Since(chunkStart).Seconds())))
 			}
+
 			taskDBMu.Lock()
 			if err := db.Model(&models.TTSTask{}).Where("id = ?", taskID).Updates(map[string]interface{}{
 				"progress":   completed.Add(1),
@@ -1772,7 +2006,7 @@ func processTTSTask(taskID uint, chunks []string) {
 
 	// 检查是否有失败段
 	var firstErr error
-	var audioParts [][]byte
+	audioParts := make([][]byte, 0, len(results))
 	for i, r := range results {
 		if r.err != nil {
 			if firstErr == nil {
@@ -1799,9 +2033,7 @@ func processTTSTask(taskID uint, chunks []string) {
 		combinedWav, err := concatWavFiles(audioParts)
 		if err != nil {
 			log.Printf("TTS Task %d: concat wav failed: %v", taskID, err)
-			for _, part := range audioParts {
-				combinedAudio = append(combinedAudio, part...)
-			}
+			combinedAudio = joinAudioParts(audioParts)
 		} else {
 			combinedAudio = combinedWav
 		}
@@ -1816,9 +2048,7 @@ func processTTSTask(taskID uint, chunks []string) {
 			log.Printf("TTS Task %d: converted to MP3 (%d bytes)", taskID, len(combinedAudio))
 		}
 	} else {
-		for _, part := range audioParts {
-			combinedAudio = append(combinedAudio, part...)
-		}
+		combinedAudio = joinAudioParts(audioParts)
 	}
 
 	audioExt := ".mp3"
@@ -1851,6 +2081,8 @@ func processTTSTask(taskID uint, chunks []string) {
 
 	if err := db.Create(&chapter).Error; err != nil {
 		appendTaskLog(taskID, "创建章节失败: "+err.Error())
+		// 章节落库失败则删除刚写入的音频，避免 data/audio 里堆孤儿文件
+		os.Remove(audioPath)
 		db.Model(&models.TTSTask{}).Where("id = ?", taskID).Updates(map[string]interface{}{
 			"status":     "failed",
 			"error":      "Failed to create chapter: " + err.Error(),
@@ -1892,13 +2124,34 @@ func appendTaskLog(taskID uint, line string) {
 }
 
 // recoverInterruptedTasks 服务重启后恢复未完成的任务（内存中的处理协程会随重启丢失）
+//
+// 只恢复最近 6 小时内活跃过的任务：更早的任务多半是历史遗留（例如反复启动就崩的场景），
+// 每次开机都无条件重跑会让服务一直卡在同一任务上。
 func recoverInterruptedTasks() {
 	var orphans []models.TTSTask
 	if err := db.Where("status IN ?", []string{"pending", "processing"}).Find(&orphans).Error; err != nil {
 		log.Printf("[TTS] 恢复未完成任务失败: %v", err)
 		return
 	}
+
+	cutoff := time.Now().Add(-taskRecoverWindow).Unix()
 	for _, t := range orphans {
+		if t.UpdatedAt < cutoff {
+			log.Printf("[TTS] 任务 #%d (%s) 已中断超过 %v，标记失败", t.ID, t.Title, taskRecoverWindow)
+			appendTaskLog(t.ID, fmt.Sprintf("任务中断超过 %v，不再自动恢复", taskRecoverWindow))
+			db.Model(&models.TTSTask{}).Where("id = ?", t.ID).Updates(map[string]interface{}{
+				"status":     "failed",
+				"error":      "服务重启导致任务中断（超过自动恢复时限）",
+				"updated_at": time.Now().Unix(),
+			})
+			continue
+		}
+
+		if !acquireTTSSlot() {
+			log.Printf("[TTS] 任务 #%d 待恢复，但并发配额已满，本次跳过", t.ID)
+			continue
+		}
+
 		log.Printf("[TTS] 检测到未完成任务 #%d (%s)，自动恢复处理", t.ID, t.Title)
 		appendTaskLog(t.ID, "检测到服务重启导致任务中断，自动恢复处理")
 		chunks := splitTextForModel(t.Text, t.Model)
@@ -1909,7 +2162,7 @@ func recoverInterruptedTasks() {
 			"error":        "",
 			"updated_at":   time.Now().Unix(),
 		})
-		go processTTSTask(t.ID, chunks)
+		go processTTSTask(t.ID, chunks) // 内部负责归还配额
 	}
 }
 
@@ -1924,8 +2177,10 @@ func ttsGetTaskHandler(c *gin.Context) {
 }
 
 func ttsListTasksHandler(c *gin.Context) {
+	// 列表只返回概览字段：Text/Log 可能各占几十 KB，20 条一起返回会让轮询变得很重
 	var tasks []models.TTSTask
-	if err := db.Order("created_at DESC").Limit(20).Find(&tasks).Error; err != nil {
+	if err := db.Select("id, title, status, progress, total_chunks, album_id, chapter_id, model, error, created_at, updated_at").
+		Order("created_at DESC").Limit(20).Find(&tasks).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -2198,6 +2453,29 @@ func doubaoQRStatusHandler(c *gin.Context) {
 	})
 }
 
+// audioContentType 按扩展名返回音频 MIME：此前一律标 audio/mpeg，
+// 会让 wav/flac/m4a 在部分播放器与下载工具里被错误处理
+func audioContentType(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".m4a", ".m4b":
+		return "audio/mp4"
+	case ".aac":
+		return "audio/aac"
+	case ".flac":
+		return "audio/flac"
+	case ".ogg", ".oga", ".opus":
+		return "audio/ogg"
+	case ".webm":
+		return "audio/webm"
+	default:
+		return "application/octet-stream"
+	}
+}
+
 func downloadChapter(c *gin.Context) {
 	chapterID := c.Param("id")
 	var chapter models.Chapter
@@ -2222,15 +2500,21 @@ func downloadChapter(c *gin.Context) {
 	}
 	defer file.Close()
 
-	ext := filepath.Ext(filename)
-	sanitizedTitle := sanitizeFilename(chapter.Title)
-	downloadFilename := fmt.Sprintf("%s%s", sanitizedTitle, ext)
+	info, err := file.Stat()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to stat audio file"})
+		return
+	}
 
-	c.Header("Content-Type", "audio/mpeg")
+	ext := filepath.Ext(filename)
+	downloadFilename := fmt.Sprintf("%s%s", sanitizeFilename(chapter.Title), ext)
+
+	c.Header("Content-Type", audioContentType(ext))
 	c.Header("Content-Disposition", contentDispositionFilename(downloadFilename))
 	c.Header("Content-Transfer-Encoding", "binary")
 
-	http.ServeContent(c.Writer, c.Request, downloadFilename, time.Now(), file)
+	// 用真实 mtime 作为 Last-Modified：此前传 time.Now() 会让缓存与断点续传永远失效
+	http.ServeContent(c.Writer, c.Request, downloadFilename, info.ModTime(), file)
 }
 
 func downloadChapters(c *gin.Context) {
