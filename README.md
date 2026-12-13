@@ -57,6 +57,7 @@
    - **Linux**：`~/.config/ListenBook/data`
 2. 首次启动会在上述数据同级目录自动生成随机管理密码文件 `admin-password.txt`（想改密码直接编辑后重启即可）。
 3. **跨设备迁移**：以后买了 NAS，只要把本地的 `data/` 文件夹完整拷贝到 NAS 挂载目录，Docker 版立刻无缝接管所有专辑、章节和进度。
+4. **从源码打包桌面端**：执行 `cd desktop && npm install && npm run build`（或通过 `.github/workflows/desktop-build.yml` 三平台构建），详细说明见 [desktop/README.md](desktop/README.md)。
 
 > **小提示**：如果在纯本机环境直接使用软件内置的「PDF 自动讲读」，系统需可用 `poppler` 工具（`pdftotext` / `pdftoppm`）；如果走下面介绍的「**0 元白嫖方案**」直接把豆包的讲读稿粘贴进来，则无需任何额外系统依赖。
 
@@ -269,8 +270,10 @@ listenbook/
 │   ├── models/              # GORM 数据模型
 │   └── Dockerfile
 ├── frontend/                # Vue 3 前端与 Nginx 容器配置
+├── desktop/                 # Electron 桌面端：内置 Go 后端 + 前端产物（无需 NAS）
 ├── browser-login/           # 可选：Playwright 真实浏览器扫码 sidecar
 ├── docs/                    # 技术细节文档
+├── .github/workflows/       # GitHub Actions 桌面端三平台构建流水线
 ├── deploy.sh                # 一键构建部署与三方版本一致性校验脚本
 ├── .env.example             # 环境变量模板
 └── docker-compose.yml

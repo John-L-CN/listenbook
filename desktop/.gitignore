@@ -1,0 +1,6 @@
+
+# Electron 桌面端
+node_modules/
+.stage/
+release/
+.gocache/
