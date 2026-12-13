@@ -287,6 +287,287 @@
           </div>
         </section>
 
+        <!-- 小智 AI / MCP 接入 -->
+        <section class="apple-card p-5 sm:p-7 space-y-5">
+          <div>
+            <h2 class="text-lg font-semibold text-strong">小智 AI / MCP 接入</h2>
+            <p class="text-xs sm:text-sm text-muted mt-1 leading-relaxed">
+              内置 MCP 服务与公开播放接口：支持直接反向连接小智官方云端 WSS 接入点，或通过 Streamable HTTP / Open API 对接自建小智与外部脚本。
+            </p>
+          </div>
+
+          <!-- 连接状态栏 -->
+          <div class="p-3.5 bg-surface2/70 rounded-[14px] border border-edge/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="min-w-0 space-y-1">
+              <div class="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+                <span class="font-medium text-strong2">小智云端 WSS 状态：</span>
+                <span class="inline-flex items-center gap-1.5 font-medium" :class="mcpStateClass">
+                  <span class="w-2 h-2 rounded-full" :class="mcpStateDotClass"></span>
+                  {{ mcpStateLabel }}
+                </span>
+                <span v-if="mcpStatus.tool_calls > 0" class="text-xs text-muted tabular-nums">
+                  · 已响应 {{ mcpStatus.tool_calls }} 次调用
+                </span>
+                <span v-if="mcpStatus.reconnect_count > 0" class="text-xs text-muted tabular-nums">
+                  · 重连 {{ mcpStatus.reconnect_count }} 次
+                </span>
+              </div>
+              <p v-if="mcpStatus.endpoint_preview" class="text-xs text-muted font-mono break-all">
+                {{ mcpStatus.endpoint_preview }}
+              </p>
+              <p v-if="mcpStatus.last_error" class="text-xs text-danger break-all">
+                最近错误：{{ mcpStatus.last_error }}
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                @click="refreshMCPStatus"
+                :disabled="refreshingMCP"
+                type="button"
+                class="apple-btn-secondary !px-3.5 !py-1.5 !text-xs"
+              >
+                {{ refreshingMCP ? '刷新中…' : '刷新状态' }}
+              </button>
+              <button
+                v-if="settings.xiaozhi_mcp_endpoint_set"
+                @click="reconnectXiaozhi"
+                :disabled="reconnectingMCP"
+                type="button"
+                class="apple-btn-secondary !px-3.5 !py-1.5 !text-xs"
+              >
+                {{ reconnectingMCP ? '重连中…' : '重新连接' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- 接口地址速查 -->
+          <div class="grid grid-cols-1 gap-3">
+            <div class="p-3.5 bg-surface2/55 rounded-[14px] border border-edge/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div class="min-w-0">
+                <span class="block text-xs font-medium text-strong2">Streamable HTTP MCP</span>
+                <code class="block text-xs font-mono text-strong mt-0.5 break-all">{{ mcpEndpointURL }}</code>
+              </div>
+              <button
+                @click="copyText(mcpEndpointURL, 'MCP 接口地址已复制')"
+                type="button"
+                class="apple-btn-secondary !px-3.5 !py-1.5 !text-xs shrink-0 self-start sm:self-center"
+              >
+                复制
+              </button>
+            </div>
+            <div class="p-3.5 bg-surface2/55 rounded-[14px] border border-edge/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div class="min-w-0">
+                <span class="block text-xs font-medium text-strong2">绘本播放 HTTP API</span>
+                <code class="block text-xs font-mono text-strong mt-0.5 break-all">{{ openPlayAPIURL }}</code>
+              </div>
+              <button
+                @click="copyText(openPlayAPIURL, 'HTTP 播放接口已复制')"
+                type="button"
+                class="apple-btn-secondary !px-3.5 !py-1.5 !text-xs shrink-0 self-start sm:self-center"
+              >
+                复制
+              </button>
+            </div>
+          </div>
+
+          <!-- 小智 WSS 接入点与对外地址 -->
+          <div class="space-y-4">
+            <div>
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label class="block text-xs font-medium text-strong2">小智官方云端 MCP 接入点（WSS）</label>
+                <span v-if="settings.xiaozhi_mcp_endpoint_set" class="text-xs text-success font-medium">
+                  已配置
+                </span>
+              </div>
+              <input
+                v-model="mcpForm.xiaozhiEndpoint"
+                type="password"
+                autocomplete="off"
+                class="apple-input font-mono text-sm"
+                :placeholder="settings.xiaozhi_mcp_endpoint_set ? '输入新接入点可覆盖（留空保存则保持不变）' : 'wss://api.xiaozhi.me/mcp/?token=...'"
+              />
+              <p class="text-xs text-muted mt-1.5 break-all">
+                从小智控制台「配置角色 → MCP 接入点」复制粘贴，保存后由后端直接建立 WSS 长连接。
+                <span v-if="settings.xiaozhi_mcp_endpoint_set" class="font-mono text-strong2">
+                  当前：{{ settings.xiaozhi_mcp_endpoint_preview }}
+                </span>
+                <span v-if="settings.xiaozhi_mcp_endpoint_source === 'env'" class="text-warning">
+                  （来自环境变量 XIAOZHI_MCP_ENDPOINT）
+                </span>
+              </p>
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-strong2 mb-1.5">对外访问地址（Public Base URL）</label>
+              <input
+                v-model="mcpForm.publicBaseURL"
+                type="text"
+                class="apple-input font-mono text-sm"
+                placeholder="https://book.example.com 或 http://192.168.1.15:8080"
+              />
+              <p class="text-xs text-muted mt-1.5">
+                用于生成绘本音频完整直链（如小智 WSS 模式或反向代理场景下建议显式填写；留空则自动识别请求来源）。
+                <span v-if="settings.mcp_public_base_url_source === 'env'" class="text-warning">
+                  （当前来自环境变量 PUBLIC_BASE_URL）
+                </span>
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                @click="saveMCPConfig"
+                :disabled="savingMCP"
+                type="button"
+                class="apple-btn-primary"
+              >
+                {{ savingMCP ? '保存中…' : '保存接入配置' }}
+              </button>
+              <button
+                v-if="settings.xiaozhi_mcp_endpoint_set"
+                @click="clearXiaozhiEndpoint"
+                :disabled="savingMCP"
+                type="button"
+                class="apple-btn-danger"
+              >
+                清除接入点
+              </button>
+              <span v-if="mcpMsg" :class="msgClass(mcpOk)" class="break-words">{{ mcpMsg }}</span>
+            </div>
+          </div>
+
+          <!-- 可选 MCP 专用 Token -->
+          <div class="pt-4 border-t border-edge/45 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-semibold text-strong">MCP 专用 Token（可选鉴权）</h3>
+                <p class="text-xs text-muted mt-0.5">
+                  留空时 <code class="font-mono">/mcp</code> 与 <code class="font-mono">/api/open/*</code> 免鉴权只读；配置后须通过
+                  <code class="font-mono">Authorization: Bearer</code>、<code class="font-mono">X-MCP-Token</code> 或 <code class="font-mono">?token=</code> 携带，与后台密码隔离。
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="inline-flex items-center gap-1.5 font-medium" :class="settings.mcp_token_set ? 'text-success' : 'text-muted'">
+                  <span class="w-2 h-2 rounded-full" :class="settings.mcp_token_set ? 'bg-success' : 'bg-muted/60'"></span>
+                  {{ settings.mcp_token_set ? '已开启鉴权' : '未设置（免鉴权）' }}
+                </span>
+                <span v-if="settings.mcp_token_set" class="font-mono text-muted">{{ settings.mcp_token_preview }}</span>
+                <span v-if="settings.mcp_token_source === 'env'" class="text-warning">（来自 MCP_TOKEN）</span>
+              </div>
+            </div>
+
+            <div v-if="generatedMCPToken" class="p-3.5 rounded-[14px] bg-success/10 border border-success/30 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-medium text-success">新 MCP Token 已生成（明文仅展示这一次，请及时保存）：</span>
+                <div class="flex items-center gap-2">
+                  <button
+                    @click="copyText(generatedMCPToken, 'MCP Token 已复制')"
+                    type="button"
+                    class="apple-btn-secondary !px-3 !py-1 !text-xs"
+                  >
+                    复制 Token
+                  </button>
+                  <button
+                    @click="generatedMCPToken = ''"
+                    type="button"
+                    class="text-xs text-muted hover:text-strong"
+                  >
+                    收起
+                  </button>
+                </div>
+              </div>
+              <code class="block text-xs font-mono text-strong break-all select-all">{{ generatedMCPToken }}</code>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3">
+              <input
+                v-model="mcpTokenInput"
+                type="password"
+                autocomplete="off"
+                class="apple-input font-mono text-sm flex-1 min-w-0"
+                :placeholder="settings.mcp_token_set ? '输入新 Token 可覆盖当前值' : '留空即免鉴权，或点击右侧一键生成'"
+              />
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  @click="saveMCPToken"
+                  :disabled="!mcpTokenInput.trim() || savingMCPToken"
+                  type="button"
+                  class="apple-btn-primary"
+                >
+                  {{ savingMCPToken ? '保存中…' : '保存 Token' }}
+                </button>
+                <button
+                  @click="generateMCPToken"
+                  :disabled="savingMCPToken"
+                  type="button"
+                  class="apple-btn-secondary"
+                >
+                  一键生成 Token
+                </button>
+                <button
+                  v-if="settings.mcp_token_set"
+                  @click="clearMCPToken"
+                  :disabled="savingMCPToken"
+                  type="button"
+                  class="apple-btn-danger"
+                >
+                  清除（恢复免鉴权）
+                </button>
+              </div>
+            </div>
+            <div v-if="mcpTokenMsg">
+              <span :class="msgClass(mcpTokenOk)">{{ mcpTokenMsg }}</span>
+            </div>
+          </div>
+
+          <!-- 内置工具与小智提示词模板 -->
+          <details class="pt-3 border-t border-edge/45 group">
+            <summary class="cursor-pointer text-xs sm:text-sm font-medium text-strong2 hover:text-strong select-none">
+              查看内置 MCP 工具列表与小智「角色设定」提示词示例
+            </summary>
+            <div class="mt-3 space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div class="p-2.5 rounded-[10px] bg-surface2/60">
+                  <code class="font-mono font-semibold text-strong">list_books</code>
+                  <p class="text-muted mt-0.5">列出书库中的全部绘本专辑</p>
+                </div>
+                <div class="p-2.5 rounded-[10px] bg-surface2/60">
+                  <code class="font-mono font-semibold text-strong">search_books</code>
+                  <p class="text-muted mt-0.5">按绘本名或故事标题模糊搜索</p>
+                </div>
+                <div class="p-2.5 rounded-[10px] bg-surface2/60">
+                  <code class="font-mono font-semibold text-strong">get_book_chapters</code>
+                  <p class="text-muted mt-0.5">获取指定专辑下的完整章节目录</p>
+                </div>
+                <div class="p-2.5 rounded-[10px] bg-surface2/60">
+                  <code class="font-mono font-semibold text-strong">play_book</code>
+                  <p class="text-muted mt-0.5">检索并播放绘本（支持续播/选集/随机）</p>
+                </div>
+                <div class="p-2.5 rounded-[10px] bg-surface2/60">
+                  <code class="font-mono font-semibold text-strong">next_chapter</code>
+                  <p class="text-muted mt-0.5">切换同一绘本的下一集或上一集</p>
+                </div>
+                <div class="p-2.5 rounded-[10px] bg-surface2/60">
+                  <code class="font-mono font-semibold text-strong">update_play_progress</code>
+                  <p class="text-muted mt-0.5">保存当前章节播放秒数进度</p>
+                </div>
+              </div>
+              <div class="p-3 rounded-[12px] bg-surface2/60 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-medium text-strong2">小智控制台「角色设定」参考提示词：</span>
+                  <button
+                    @click="copyText(xiaozhiPromptSample, '提示词已复制')"
+                    type="button"
+                    class="text-xs font-medium text-accent hover:opacity-80"
+                  >
+                    复制提示词
+                  </button>
+                </div>
+                <p class="text-xs text-muted leading-relaxed whitespace-pre-line">{{ xiaozhiPromptSample }}</p>
+              </div>
+            </div>
+          </details>
+        </section>
+
         <p class="text-xs text-muted px-1 leading-relaxed">
           所有配置均持久化于服务端数据库，修改后立即生效，无需重启容器；敏感密钥仅以掩码形式回显。
         </p>
@@ -322,6 +603,66 @@ const testingLLM = ref(false)
 const llmMsg = ref('')
 const llmOk = ref(true)
 
+const mcpForm = reactive({ xiaozhiEndpoint: '', publicBaseURL: '' })
+const mcpTokenInput = ref('')
+const generatedMCPToken = ref('')
+const savingMCP = ref(false)
+const refreshingMCP = ref(false)
+const reconnectingMCP = ref(false)
+const mcpMsg = ref('')
+const mcpOk = ref(true)
+const savingMCPToken = ref(false)
+const mcpTokenMsg = ref('')
+const mcpTokenOk = ref(true)
+
+const xiaozhiPromptSample = '当用户想听绘本、儿童故事、查看书库或切换上一集/下一集时，请优先调用 ListenBook 的 MCP 工具（如 play_book、search_books、list_books、next_chapter）获取音频资源并播放，不要直接口头编造故事代替。'
+
+const effectiveBaseURL = computed(() => {
+  const custom = (settings.value.mcp_public_base_url || '').trim().replace(/\/+$/, '')
+  if (custom) return custom
+  return typeof window !== 'undefined' ? window.location.origin : ''
+})
+const mcpEndpointURL = computed(() => `${effectiveBaseURL.value}/mcp`)
+const openPlayAPIURL = computed(() => `${effectiveBaseURL.value}/api/open/play?q=关键词`)
+
+const mcpStatus = computed(() => settings.value.xiaozhi_mcp_status || { state: 'disabled' })
+const mcpStateLabel = computed(() => {
+  switch (mcpStatus.value.state) {
+    case 'connected':
+      return '已连接'
+    case 'connecting':
+      return '连接中…'
+    case 'error':
+      return '连接异常'
+    default:
+      return '未启用'
+  }
+})
+const mcpStateClass = computed(() => {
+  switch (mcpStatus.value.state) {
+    case 'connected':
+      return 'text-success'
+    case 'connecting':
+      return 'text-warning'
+    case 'error':
+      return 'text-danger'
+    default:
+      return 'text-muted'
+  }
+})
+const mcpStateDotClass = computed(() => {
+  switch (mcpStatus.value.state) {
+    case 'connected':
+      return 'bg-success'
+    case 'connecting':
+      return 'bg-warning'
+    case 'error':
+      return 'bg-danger'
+    default:
+      return 'bg-muted/60'
+  }
+})
+
 const llmKeyPlaceholder = computed(() =>
   settings.value.llm_api_key_set ? '输入新 Key 可覆盖（留空保存则保持不变）' : '留空则复用 MiMo Key'
 )
@@ -337,6 +678,7 @@ const applySettings = (data) => {
   llm.prompt = data.llm_prompt || ''
   llm.vision = !!data.llm_vision
   llm.maxPages = data.llm_max_pages || 20
+  mcpForm.publicBaseURL = data.mcp_public_base_url || ''
   setSite({ name: data.site_name, subtitle: data.site_subtitle, logo: data.site_logo })
 }
 
@@ -528,6 +870,169 @@ const testLLM = async () => {
   } finally {
     testingLLM.value = false
     setTimeout(() => { llmMsg.value = '' }, 8000)
+  }
+}
+
+const copyText = async (text, okMessage) => {
+  if (!text) return
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+    mcpOk.value = true
+    mcpMsg.value = okMessage
+    setTimeout(() => { mcpMsg.value = '' }, 3000)
+  } catch (err) {
+    mcpOk.value = false
+    mcpMsg.value = '复制失败，请手动选中复制'
+    setTimeout(() => { mcpMsg.value = '' }, 3000)
+  }
+}
+
+const refreshMCPStatus = async () => {
+  refreshingMCP.value = true
+  try {
+    const res = await api.getMCPStatus()
+    settings.value = { ...settings.value, xiaozhi_mcp_status: res.data }
+  } catch (err) {
+    mcpOk.value = false
+    mcpMsg.value = err.response?.data?.error || '刷新状态失败'
+    setTimeout(() => { mcpMsg.value = '' }, 4000)
+  } finally {
+    refreshingMCP.value = false
+  }
+}
+
+const reconnectXiaozhi = async () => {
+  reconnectingMCP.value = true
+  mcpMsg.value = ''
+  try {
+    const res = await api.reconnectXiaozhiMCP()
+    if (res.data?.status) {
+      settings.value = { ...settings.value, xiaozhi_mcp_status: res.data.status }
+    }
+    mcpOk.value = !!res.data?.ok
+    mcpMsg.value = res.data?.ok ? '已触发重新连接，请稍后刷新状态' : (res.data?.error || '重连失败')
+  } catch (err) {
+    mcpOk.value = false
+    mcpMsg.value = err.response?.data?.error || '重连失败'
+  } finally {
+    reconnectingMCP.value = false
+    setTimeout(() => { mcpMsg.value = '' }, 5000)
+  }
+}
+
+const saveMCPConfig = async () => {
+  savingMCP.value = true
+  mcpMsg.value = ''
+  try {
+    const payload = {
+      mcp_public_base_url: mcpForm.publicBaseURL.trim()
+    }
+    if (mcpForm.xiaozhiEndpoint.trim()) {
+      payload.xiaozhi_mcp_endpoint = mcpForm.xiaozhiEndpoint.trim()
+    }
+    const res = await api.updateSettings(payload)
+    applySettings(res.data)
+    mcpForm.xiaozhiEndpoint = ''
+    mcpOk.value = true
+    mcpMsg.value = 'MCP 接入配置已保存'
+  } catch (err) {
+    mcpOk.value = false
+    mcpMsg.value = err.response?.data?.error || '保存失败'
+  } finally {
+    savingMCP.value = false
+    setTimeout(() => { mcpMsg.value = '' }, 4000)
+  }
+}
+
+const clearXiaozhiEndpoint = async () => {
+  if (!confirm('确定清除已保存的小智 MCP 接入点并断开长连接？')) return
+  savingMCP.value = true
+  mcpMsg.value = ''
+  try {
+    const res = await api.updateSettings({ xiaozhi_mcp_endpoint: '__clear__' })
+    applySettings(res.data)
+    mcpForm.xiaozhiEndpoint = ''
+    mcpOk.value = true
+    mcpMsg.value = '已清除接入点'
+  } catch (err) {
+    mcpOk.value = false
+    mcpMsg.value = err.response?.data?.error || '清除失败'
+  } finally {
+    savingMCP.value = false
+    setTimeout(() => { mcpMsg.value = '' }, 4000)
+  }
+}
+
+const saveMCPToken = async () => {
+  const token = mcpTokenInput.value.trim()
+  if (!token) return
+  savingMCPToken.value = true
+  mcpTokenMsg.value = ''
+  try {
+    const res = await api.updateSettings({ mcp_token: token })
+    applySettings(res.data)
+    mcpTokenInput.value = ''
+    generatedMCPToken.value = ''
+    mcpTokenOk.value = true
+    mcpTokenMsg.value = 'MCP Token 已保存'
+  } catch (err) {
+    mcpTokenOk.value = false
+    mcpTokenMsg.value = err.response?.data?.error || '保存失败'
+  } finally {
+    savingMCPToken.value = false
+    setTimeout(() => { mcpTokenMsg.value = '' }, 4000)
+  }
+}
+
+const generateMCPToken = async () => {
+  if (settings.value.mcp_token_set && !confirm('确定重新生成 MCP Token？旧 Token 将立即失效。')) return
+  savingMCPToken.value = true
+  mcpTokenMsg.value = ''
+  try {
+    const res = await api.generateMCPToken()
+    if (res.data?.settings) {
+      applySettings(res.data.settings)
+    }
+    generatedMCPToken.value = res.data?.token || ''
+    mcpTokenInput.value = ''
+    mcpTokenOk.value = true
+    mcpTokenMsg.value = '已生成新 MCP Token'
+  } catch (err) {
+    mcpTokenOk.value = false
+    mcpTokenMsg.value = err.response?.data?.error || '生成失败'
+  } finally {
+    savingMCPToken.value = false
+    setTimeout(() => { mcpTokenMsg.value = '' }, 4000)
+  }
+}
+
+const clearMCPToken = async () => {
+  if (!confirm('确定清除 MCP Token？清除后 /mcp 与 /api/open/* 将恢复免鉴权只读。')) return
+  savingMCPToken.value = true
+  mcpTokenMsg.value = ''
+  try {
+    const res = await api.updateSettings({ mcp_token: '__clear__' })
+    applySettings(res.data)
+    generatedMCPToken.value = ''
+    mcpTokenOk.value = true
+    mcpTokenMsg.value = '已清除 MCP Token（当前免鉴权）'
+  } catch (err) {
+    mcpTokenOk.value = false
+    mcpTokenMsg.value = err.response?.data?.error || '清除失败'
+  } finally {
+    savingMCPToken.value = false
+    setTimeout(() => { mcpTokenMsg.value = '' }, 4000)
   }
 }
 

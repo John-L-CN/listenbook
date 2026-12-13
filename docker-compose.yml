@@ -14,6 +14,10 @@ services:
       - MIMO_API_KEY=${MIMO_API_KEY:-}
       - DOUBAO_COOKIE=${DOUBAO_COOKIE:-}
       - CORS_ORIGINS=${CORS_ORIGINS:-}
+      # 可选：小智 AI / MCP 接入（也可在「后台 → 系统设置」里维护）
+      - MCP_TOKEN=${MCP_TOKEN:-}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-}
+      - XIAOZHI_MCP_ENDPOINT=${XIAOZHI_MCP_ENDPOINT:-}
       # 启用 browser-login sidecar 后，前端才会出现「浏览器扫码」入口
       - BROWSER_QR_URL=${BROWSER_QR_URL:-}
       # 并发与可观测性调优（见 README「配置」表）
