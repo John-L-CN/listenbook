@@ -139,12 +139,15 @@ cmd_verify() {
   log "后端 /api/site：${site:-无响应}"
   log "前端首页标题：${title:-无响应}"
 
+  # 注意：index.html 里的静态 <title> 用的是仓库默认文案（开源脱敏后是「有声书」），
+  # 浏览器实际标题由前端 site store 拉 /api/site 后覆盖（如「芽芽的专属有声书 · 芽芽爸讲故事」），
+  # 所以这里只校验后端接口可用，不拿静态标题与站点名比对（否则会误报「旧构建」）。
   local site_name
   site_name="$(printf '%s' "$site" | grep -o '"site_name":"[^"]*"' | cut -d'"' -f4 || true)"
   if [ -z "$site_name" ]; then
     printf '\033[31m[FAIL]\033[0m 后端未返回 site_name（旧后端没有 /api/site）\n'; fail=1
-  elif ! printf '%s' "$title" | grep -qF "$site_name"; then
-    printf '\033[31m[FAIL]\033[0m 首页标题里没有站点名「%s」，前端是旧构建\n' "$site_name"; fail=1
+  else
+    log "站点名（运行时标题）：$site_name"
   fi
 
   [ "$fail" -eq 0 ] && log "全部一致 ✅" || die "存在不一致，页面可能是旧版本（用 ./deploy.sh build 修复）"
