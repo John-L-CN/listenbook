@@ -1,112 +1,126 @@
 <template>
   <Layout>
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div class="flex items-center gap-4 mb-8">
-        <button @click="$router.back()" class="p-2 text-muted hover:text-strong transition-colors">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+    <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+      <!-- 页面头部 -->
+      <div class="flex items-center gap-3 mb-6 sm:mb-8">
+        <button
+          @click="$router.back()"
+          class="w-9 h-9 rounded-full bg-surface border border-edge/50 flex items-center justify-center text-muted hover:text-strong transition-colors shrink-0"
+          aria-label="返回"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
           </svg>
         </button>
-        <div>
-          <h1 class="text-3xl font-bold text-strong mb-2">设置</h1>
-          <p class="text-muted">站点品牌、语音与讲读大模型配置（保存后立即生效）</p>
+        <div class="min-w-0">
+          <h1 class="text-2xl sm:text-3xl font-semibold tracking-[-0.025em] text-strong">系统设置</h1>
+          <p class="text-xs sm:text-sm text-muted mt-0.5">站点品牌、语音合成与讲读大模型配置（保存后立即生效）</p>
         </div>
       </div>
 
-      <div v-if="loading" class="flex items-center justify-center py-20">
-        <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-pink-500"></div>
+      <div v-if="loading" class="space-y-5">
+        <div v-for="n in 3" :key="n" class="apple-card h-56 animate-pulse"></div>
       </div>
 
-      <div v-else class="space-y-6">
+      <div v-else class="space-y-5 sm:space-y-6">
         <!-- 站点品牌 -->
-        <section class="bg-surface rounded-2xl border border-edge p-6 space-y-5">
-          <div class="flex items-center justify-between">
-            <div>
-              <h2 class="text-xl font-bold text-strong">站点品牌</h2>
-              <p class="text-muted text-sm mt-1">网站名称、副标题与 Logo，会同步到首页、导航栏与浏览器标题</p>
-            </div>
+        <section class="apple-card p-5 sm:p-7 space-y-5">
+          <div>
+            <h2 class="text-lg font-semibold text-strong">站点品牌</h2>
+            <p class="text-xs sm:text-sm text-muted mt-1">网站名称、副标题与 Logo，将同步显示在首页、导航栏与浏览器标签页</p>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label class="block text-sm font-medium text-strong2 mb-2">网站名称 *</label>
+              <label class="block text-xs font-medium text-strong2 mb-1.5">网站名称 *</label>
               <input
                 v-model="brand.name"
                 type="text"
                 maxlength="40"
-                class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500"
+                class="apple-input"
                 placeholder="例如：我的有声书"
               />
             </div>
             <div>
-              <label class="block text-sm font-medium text-strong2 mb-2">副标题</label>
+              <label class="block text-xs font-medium text-strong2 mb-1.5">副标题</label>
               <input
                 v-model="brand.subtitle"
                 type="text"
                 maxlength="80"
-                class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500"
+                class="apple-input"
                 placeholder="例如：睡前故事"
               />
             </div>
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-strong2 mb-2">Logo</label>
-            <div class="flex items-center gap-4">
-              <div class="w-16 h-16 rounded-xl overflow-hidden bg-gradient-to-br from-pink-500 to-purple-600 flex items-center justify-center shrink-0">
+            <label class="block text-xs font-medium text-strong2 mb-2">站点 Logo</label>
+            <div class="flex flex-wrap items-center gap-4">
+              <div class="w-14 h-14 rounded-[14px] overflow-hidden bg-ink text-ink-fg flex items-center justify-center shrink-0 ring-1 ring-inset ring-strong/10">
                 <img v-if="settings.site_logo" :src="settings.site_logo" alt="当前 Logo" class="w-full h-full object-cover" />
-                <svg v-else class="w-8 h-8 text-strong" fill="currentColor" viewBox="0 0 20 20">
-                  <path d="M18 3a1 1 0 00-1.196-.98l-10 2A1 1 0 006 5v9.114A4.369 4.369 0 005 14c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V7.82l8-1.6v5.894A4.37 4.37 0 0015 12c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V3z"/>
+                <svg v-else class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="4" y="9" width="2.8" height="6" rx="1.4" opacity="0.72" />
+                  <rect x="9.2" y="5" width="2.8" height="14" rx="1.4" />
+                  <rect x="14.4" y="7" width="2.8" height="10" rx="1.4" />
+                  <rect x="19.6" y="10" width="2.8" height="4" rx="1.4" opacity="0.72" />
                 </svg>
               </div>
-              <div class="flex items-center gap-3">
-                <label class="px-4 py-2 bg-surface2 text-strong text-sm rounded-xl hover:bg-surface2 cursor-pointer">
-                  {{ uploadingLogo ? '上传中...' : '上传图片' }}
+              <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+                <label class="apple-btn-secondary !px-4 !py-2 !text-xs sm:!text-sm cursor-pointer">
+                  {{ uploadingLogo ? '上传中…' : '上传图片' }}
                   <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" class="hidden" @change="handleLogoUpload" />
                 </label>
                 <button
                   v-if="settings.site_logo"
                   @click="resetLogo"
                   :disabled="uploadingLogo"
-                  class="px-4 py-2 text-sm text-muted hover:text-strong2 disabled:opacity-50"
+                  class="apple-btn-danger !px-3.5 !py-2 !text-xs sm:!text-sm"
                 >
                   恢复默认
                 </button>
-                <span class="text-xs text-muted">png / jpg / webp / gif / svg，≤ 2MB</span>
+                <span class="text-xs text-muted">支持 png / jpg / webp / gif / svg，≤ 2MB</span>
               </div>
             </div>
           </div>
 
-          <div class="flex items-center gap-3 pt-2 border-t border-edge">
+          <div class="flex flex-wrap items-center gap-3 pt-4 border-t border-edge/45">
             <button
               @click="saveBrand"
               :disabled="savingBrand || !brand.name.trim()"
-              class="px-6 py-2.5 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl hover:opacity-90 disabled:opacity-50"
+              class="apple-btn-primary"
             >
-              {{ savingBrand ? '保存中...' : '保存品牌设置' }}
+              {{ savingBrand ? '保存中…' : '保存品牌设置' }}
             </button>
             <span v-if="brandMsg" :class="msgClass(brandOk)">{{ brandMsg }}</span>
           </div>
         </section>
 
         <!-- MiMo TTS -->
-        <section class="bg-surface rounded-2xl border border-edge p-6 space-y-4">
+        <section class="apple-card p-5 sm:p-7 space-y-4">
           <div>
-            <h2 class="text-xl font-bold text-strong">MiMo TTS API Key</h2>
-            <p class="text-muted text-sm mt-1">
+            <h2 class="text-lg font-semibold text-strong">MiMo TTS API Key</h2>
+            <p class="text-xs sm:text-sm text-muted mt-1">
               MiMo TTS 2.5 需要 API Key。还没有？
-              <a :href="settings.mimo_console_url" target="_blank" rel="noopener noreferrer" class="text-pink-400 hover:text-pink-300 underline">
+              <a
+                :href="settings.mimo_console_url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-accent hover:opacity-80 underline underline-offset-2"
+              >
                 去 MiMo 开放平台创建 API Key ↗
               </a>
             </p>
           </div>
 
-          <div class="flex items-center gap-2 text-sm">
-            <span :class="settings.mimo_api_key_set ? 'text-green-400' : 'text-red-400'">
+          <div class="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+            <span class="inline-flex items-center gap-1.5 font-medium" :class="settings.mimo_api_key_set ? 'text-success' : 'text-danger'">
+              <span class="w-2 h-2 rounded-full" :class="settings.mimo_api_key_set ? 'bg-success' : 'bg-danger'"></span>
               {{ settings.mimo_api_key_set ? '已配置' : '未配置' }}
             </span>
-            <span v-if="settings.mimo_api_key_set" class="text-muted font-mono">{{ settings.mimo_api_key_preview }}</span>
-            <span v-if="settings.mimo_api_key_source === 'env'" class="text-xs text-yellow-400">（来自环境变量 MIMO_API_KEY，页面保存后会覆盖）</span>
+            <span v-if="settings.mimo_api_key_set" class="text-muted font-mono text-xs break-all">{{ settings.mimo_api_key_preview }}</span>
+            <span v-if="settings.mimo_api_key_source === 'env'" class="text-xs text-warning">
+              （来自环境变量 MIMO_API_KEY，页面保存后将覆盖）
+            </span>
           </div>
 
           <div class="flex flex-col sm:flex-row gap-3">
@@ -114,143 +128,167 @@
               v-model="mimoKeyInput"
               type="password"
               autocomplete="off"
-              class="flex-1 px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500 font-mono text-sm"
+              class="apple-input font-mono text-sm flex-1 min-w-0"
               :placeholder="settings.mimo_api_key_set ? '输入新 Key 可覆盖当前值' : '粘贴 API Key（sk-... 或 tp-...）'"
             />
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 @click="saveMimoKey"
                 :disabled="!mimoKeyInput.trim() || savingMimo"
-                class="px-5 py-2.5 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl hover:opacity-90 disabled:opacity-50"
+                class="apple-btn-primary"
               >
-                {{ savingMimo ? '保存中...' : '保存' }}
+                {{ savingMimo ? '保存中…' : '保存' }}
               </button>
               <button
                 @click="testMimoKey"
                 :disabled="testingMimo || !settings.mimo_api_key_set"
-                class="px-4 py-2.5 bg-surface2 text-strong text-sm rounded-xl hover:bg-surface2 disabled:opacity-50"
+                class="apple-btn-secondary"
               >
-                {{ testingMimo ? '测试中...' : '测试' }}
+                {{ testingMimo ? '测试中…' : '测试' }}
               </button>
               <button
                 v-if="settings.mimo_api_key_set"
                 @click="clearMimoKey"
                 :disabled="savingMimo"
-                class="px-3 py-2.5 text-sm text-muted hover:text-red-400 disabled:opacity-50"
+                class="apple-btn-danger"
               >
                 清除
               </button>
             </div>
           </div>
-          <div class="flex items-center gap-3">
-            <span v-if="mimoMsg" :class="msgClass(mimoOk)">{{ mimoMsg }}</span>
+
+          <div v-if="mimoMsg" class="pt-1">
+            <span :class="msgClass(mimoOk)">{{ mimoMsg }}</span>
           </div>
         </section>
 
         <!-- 绘本讲读大模型 -->
-        <section class="bg-surface rounded-2xl border border-edge p-6 space-y-4">
+        <section class="apple-card p-5 sm:p-7 space-y-5">
           <div>
-            <h2 class="text-xl font-bold text-strong">绘本 PDF 讲读大模型</h2>
-            <p class="text-muted text-sm mt-1">
-              在 TTS 页上传绘本 PDF 后，由这里的模型把画面与零散文字讲成完整故事（OpenAI 兼容 <code class="text-pink-400">/chat/completions</code> 端点）
+            <h2 class="text-lg font-semibold text-strong">绘本 PDF 讲读大模型</h2>
+            <p class="text-xs sm:text-sm text-muted mt-1 leading-relaxed">
+              在 TTS 页上传绘本 PDF 后，由这里的模型将画面与文字讲成完整故事（兼容 OpenAI
+              <code class="px-1.5 py-0.5 rounded bg-surface2 text-strong font-mono text-xs">/chat/completions</code> 端点）
             </p>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label class="block text-sm font-medium text-strong2 mb-2">端点（Base URL）</label>
+              <label class="block text-xs font-medium text-strong2 mb-1.5">端点（Base URL）</label>
               <input
                 v-model="llm.endpoint"
                 type="text"
-                class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500 font-mono text-sm"
+                class="apple-input font-mono text-sm"
                 placeholder="https://api.xiaomimimo.com/v1"
               />
             </div>
             <div>
-              <label class="block text-sm font-medium text-strong2 mb-2">模型</label>
+              <label class="block text-xs font-medium text-strong2 mb-1.5">模型名称</label>
               <input
                 v-model="llm.model"
                 type="text"
-                class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500 font-mono text-sm"
+                class="apple-input font-mono text-sm"
                 placeholder="mimo-v2.6-pro"
               />
             </div>
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-strong2 mb-2">大模型 API Key</label>
+            <label class="block text-xs font-medium text-strong2 mb-1.5">大模型 API Key</label>
             <input
               v-model="llm.apiKey"
               type="password"
               autocomplete="off"
-              class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500 font-mono text-sm"
+              class="apple-input font-mono text-sm"
               :placeholder="llmKeyPlaceholder"
             />
-            <p class="text-xs text-muted mt-1">
-              留空则复用上面的 MiMo Key。
-              <span v-if="settings.llm_api_key_set" class="text-green-400">当前已配置 {{ settings.llm_api_key_preview }}</span>
+            <p class="text-xs text-muted mt-1.5 break-all">
+              留空则复用上方的 MiMo Key。
+              <span v-if="settings.llm_api_key_set" class="text-success font-medium">当前已配置 {{ settings.llm_api_key_preview }}</span>
             </p>
           </div>
 
           <div>
-            <div class="flex items-center justify-between mb-2">
-              <label class="block text-sm font-medium text-strong2">提示词</label>
-              <button @click="resetPrompt" class="text-xs text-blue-400 hover:text-blue-300">恢复默认提示词</button>
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <label class="block text-xs font-medium text-strong2">讲读提示词</label>
+              <button @click="resetPrompt" type="button" class="text-xs font-medium text-accent hover:opacity-80">
+                恢复默认提示词
+              </button>
             </div>
             <textarea
               v-model="llm.prompt"
-              rows="6"
-              class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500 resize-none text-sm leading-relaxed"
+              rows="5"
+              class="apple-input resize-y text-sm leading-relaxed"
               placeholder="讲给谁听、怎么讲、要不要补说话人……"
             ></textarea>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <label class="flex items-start gap-3 p-3 bg-surface2 rounded-xl border border-edge cursor-pointer">
-              <input v-model="llm.vision" type="checkbox" class="mt-1 accent-pink-500 w-4 h-4" />
-              <span>
-                <span class="block text-strong2 text-sm">使用页面图片理解</span>
-                <span class="block text-xs text-muted mt-0.5">把 PDF 前几页渲染成图片一起发给模型，绘本画面里的情节才讲得出来</span>
-              </span>
-            </label>
-            <div>
-              <label class="block text-sm font-medium text-strong2 mb-2">页面图片上限</label>
-              <div class="flex items-center gap-3">
-                <input v-model.number="llm.maxPages" type="number" min="1" max="60" class="w-24 px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong focus:outline-none focus:border-pink-500" />
-                <span class="text-xs text-muted">页（1~60，越多越慢、越贵）</span>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+            <div class="flex items-center justify-between gap-3 p-3.5 bg-surface2/70 rounded-[14px] border border-edge/40">
+              <div class="min-w-0">
+                <span class="block text-strong text-sm font-medium">使用页面图片理解</span>
+                <span class="block text-xs text-muted mt-0.5 leading-snug">将 PDF 页面渲染为图片一并传给模型，精准识别绘本画面情节</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="llm.vision"
+                @click="llm.vision = !llm.vision"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus:ring-4 focus:ring-accent/15"
+                :class="llm.vision ? 'bg-success' : 'bg-surface3'"
+                aria-label="切换页面图片理解"
+              >
+                <span
+                  class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition duration-200"
+                  :class="llm.vision ? 'translate-x-5' : 'translate-x-0'"
+                ></span>
+              </button>
+            </div>
+
+            <div class="p-3.5 bg-surface2/70 rounded-[14px] border border-edge/40 flex flex-col justify-center">
+              <label class="block text-xs font-medium text-strong2 mb-1.5">页面图片上限</label>
+              <div class="flex items-center gap-2.5">
+                <input
+                  v-model.number="llm.maxPages"
+                  type="number"
+                  min="1"
+                  max="60"
+                  class="apple-input !w-24 !py-1.5 tabular-nums text-center"
+                />
+                <span class="text-xs text-muted">页（1~60，越多耗时越长）</span>
               </div>
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center gap-3 pt-2 border-t border-edge">
+          <div class="flex flex-wrap items-center gap-2.5 pt-4 border-t border-edge/45">
             <button
               @click="saveLLM"
               :disabled="savingLLM"
-              class="px-6 py-2.5 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl hover:opacity-90 disabled:opacity-50"
+              class="apple-btn-primary"
             >
-              {{ savingLLM ? '保存中...' : '保存讲读配置' }}
+              {{ savingLLM ? '保存中…' : '保存讲读配置' }}
             </button>
             <button
               @click="testLLM"
               :disabled="testingLLM"
-              class="px-5 py-2.5 bg-surface2 text-strong text-sm rounded-xl hover:bg-surface2 disabled:opacity-50"
+              class="apple-btn-secondary"
             >
-              {{ testingLLM ? '测试中...' : '测试连接' }}
+              {{ testingLLM ? '测试中…' : '测试连接' }}
             </button>
             <button
               v-if="settings.llm_api_key_set"
               @click="clearLLMKey"
               :disabled="savingLLM"
-              class="px-3 py-2.5 text-sm text-muted hover:text-red-400 disabled:opacity-50"
+              class="apple-btn-danger"
             >
               清除独立 Key
             </button>
-            <span v-if="llmMsg" :class="msgClass(llmOk)">{{ llmMsg }}</span>
+            <span v-if="llmMsg" :class="msgClass(llmOk)" class="break-words">{{ llmMsg }}</span>
           </div>
         </section>
 
-        <p class="text-xs text-muted px-1">
-          提示：所有配置都存在站点的 SQLite 里，改完立即生效，不需要重启容器；密钥只会以掩码形式回显。
+        <p class="text-xs text-muted px-1 leading-relaxed">
+          所有配置均持久化于服务端数据库，修改后立即生效，无需重启容器；敏感密钥仅以掩码形式回显。
         </p>
       </div>
     </div>
@@ -288,7 +326,7 @@ const llmKeyPlaceholder = computed(() =>
   settings.value.llm_api_key_set ? '输入新 Key 可覆盖（留空保存则保持不变）' : '留空则复用 MiMo Key'
 )
 
-const msgClass = (ok) => (ok ? 'text-green-400 text-sm' : 'text-red-400 text-sm')
+const msgClass = (ok) => (ok ? 'text-success text-xs sm:text-sm font-medium' : 'text-danger text-xs sm:text-sm font-medium')
 
 const applySettings = (data) => {
   settings.value = data

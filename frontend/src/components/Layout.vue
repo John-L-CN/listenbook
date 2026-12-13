@@ -1,73 +1,113 @@
 <template>
-  <div class="flex flex-col min-h-screen bg-gradient-to-br from-base via-base2 to-base">
-    <header class="sticky top-0 z-40 bg-header backdrop-blur-2xl border-b border-edge">
+  <div class="flex flex-col min-h-screen min-h-[100dvh] w-full bg-base">
+    <header class="sticky top-0 z-40 apple-glass bg-header/80 border-b border-edge/40 pt-[env(safe-area-inset-top)]">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex items-center justify-between h-16 sm:h-20">
-          <div class="flex items-center gap-2 sm:gap-4 min-w-0">
-            <router-link to="/" class="flex items-center gap-2 sm:gap-3 group shrink-0">
-              <div class="relative">
-                <div class="absolute -inset-1 bg-gradient-to-r from-pink-500 to-purple-600 rounded-2xl blur opacity-60 group-hover:opacity-100 transition-opacity"></div>
-                <div class="relative w-9 h-9 sm:w-12 sm:h-12 rounded-xl overflow-hidden bg-gradient-to-br from-pink-500 to-purple-600 flex items-center justify-center shadow-lg">
-                  <img
-                    v-if="site.logo"
-                    :src="site.logo"
-                    :alt="site.name"
-                    class="w-full h-full object-cover"
-                  />
-                  <svg v-else class="w-5 h-5 sm:w-7 sm:h-7 text-strong" fill="currentColor" viewBox="0 0 20 20">
-                    <path d="M18 3a1 1 0 00-1.196-.98l-10 2A1 1 0 006 5v9.114A4.369 4.369 0 005 14c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V7.82l8-1.6v5.894A4.37 4.37 0 0015 12c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V3z"/>
+        <!-- 主导航行 -->
+        <div class="flex items-center justify-between gap-3 h-14 sm:h-16">
+          <!-- 左侧品牌标识 -->
+          <div class="flex items-center min-w-0 sm:flex-1">
+            <router-link to="/" class="flex items-center gap-2.5 sm:gap-3 min-w-0 group">
+              <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-[10px] overflow-hidden flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-[1.03]">
+                <img
+                  v-if="site.logo"
+                  :src="site.logo"
+                  :alt="site.name"
+                  class="w-full h-full object-cover ring-1 ring-inset ring-strong/10 rounded-[10px]"
+                />
+                <div v-else class="w-full h-full bg-ink text-ink-fg flex items-center justify-center shadow-sm">
+                  <svg class="w-4 h-4 sm:w-[18px] sm:h-[18px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="4" y="9" width="2.8" height="6" rx="1.4" opacity="0.72" />
+                    <rect x="9.2" y="5" width="2.8" height="14" rx="1.4" />
+                    <rect x="14.4" y="7" width="2.8" height="10" rx="1.4" />
+                    <rect x="19.6" y="10" width="2.8" height="4" rx="1.4" opacity="0.72" />
                   </svg>
                 </div>
               </div>
               <div class="min-w-0">
-                <span class="text-base sm:text-2xl font-bold bg-gradient-to-r from-strong to-strong2 bg-clip-text text-transparent truncate block">{{ site.name }}</span>
-                <p v-if="site.subtitle" class="text-[10px] sm:text-xs text-muted -mt-0.5 sm:-mt-1 hidden sm:block truncate">{{ site.subtitle }}</p>
+                <span class="text-[15px] sm:text-[17px] font-semibold tracking-[-0.02em] text-strong truncate block leading-tight">
+                  {{ site.name }}
+                </span>
+                <p v-if="site.subtitle" class="hidden md:block text-[11px] text-muted truncate mt-0.5 leading-none">
+                  {{ site.subtitle }}
+                </p>
               </div>
             </router-link>
           </div>
-          <div class="flex items-center gap-1 sm:gap-2 shrink-0">
-            <nav class="flex items-center gap-1 sm:gap-2">
-              <router-link 
-                to="/" 
-                class="px-2.5 sm:px-5 py-2 sm:py-2.5 rounded-full text-[11px] sm:text-sm font-medium transition-all duration-200 whitespace-nowrap"
-                :class="$route.path === '/' ? 'bg-nav-active text-strong' : 'text-muted hover:text-strong hover:bg-nav-hover'"
-              >
-                首页
-              </router-link>
-              <router-link 
-                to="/admin/tts"
-                class="px-2.5 sm:px-5 py-2 sm:py-2.5 rounded-full text-[11px] sm:text-sm font-medium transition-all duration-200 whitespace-nowrap"
-                :class="$route.path === '/admin/tts' ? 'bg-nav-active text-strong' : 'text-muted hover:text-strong hover:bg-nav-hover'"
-              >
-                TTS制作
-              </router-link>
-              <router-link 
-                to="/admin" 
-                class="px-2.5 sm:px-5 py-2 sm:py-2.5 rounded-full text-[11px] sm:text-sm font-medium transition-all duration-200 whitespace-nowrap"
-                :class="$route.path.startsWith('/admin') && $route.path !== '/admin/tts' ? 'bg-nav-active text-strong' : 'text-muted hover:text-strong hover:bg-nav-hover'"
-              >
-                后台
-              </router-link>
-            </nav>
+
+          <!-- 平板及桌面端分段胶囊导航（绝对居中） -->
+          <nav class="hidden sm:flex items-center gap-1 bg-surface2/80 p-1 rounded-full border border-edge/35 shrink-0" aria-label="主导航">
+            <router-link
+              to="/"
+              class="px-4 py-1.5 rounded-full text-[13px] font-medium transition-all duration-200 whitespace-nowrap"
+              :class="$route.path === '/' ? 'bg-surface text-strong shadow-sm' : 'text-muted hover:text-strong'"
+            >
+              首页
+            </router-link>
+            <router-link
+              to="/admin/tts"
+              class="px-4 py-1.5 rounded-full text-[13px] font-medium transition-all duration-200 whitespace-nowrap"
+              :class="$route.path === '/admin/tts' ? 'bg-surface text-strong shadow-sm' : 'text-muted hover:text-strong'"
+            >
+              TTS 制作
+            </router-link>
+            <router-link
+              to="/admin"
+              class="px-4 py-1.5 rounded-full text-[13px] font-medium transition-all duration-200 whitespace-nowrap"
+              :class="$route.path.startsWith('/admin') && $route.path !== '/admin/tts' ? 'bg-surface text-strong shadow-sm' : 'text-muted hover:text-strong'"
+            >
+              后台管理
+            </router-link>
+          </nav>
+
+          <!-- 右侧主题切换 -->
+          <div class="flex items-center justify-end gap-2 shrink-0 sm:flex-1">
             <button
               @click="toggleTheme"
-              class="w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center rounded-full text-muted hover:text-strong hover:bg-nav-hover transition-all duration-200 shrink-0"
+              class="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-full text-muted hover:text-strong hover:bg-nav-hover transition-colors"
               :title="isDark ? '切换到浅色模式' : '切换到深色模式'"
               aria-label="切换主题"
             >
-              <svg v-if="isDark" class="w-4 h-4 sm:w-5 sm:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+              <svg v-if="isDark" class="w-[18px] h-[18px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="4" />
+                <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
               </svg>
-              <svg v-else class="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
+              <svg v-else class="w-[17px] h-[17px]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
               </svg>
             </button>
           </div>
         </div>
+
+        <!-- 手机端全宽 iOS 分段导航（避免窄屏挤压品牌或溢出） -->
+        <nav class="sm:hidden pb-2.5" aria-label="移动端主导航">
+          <div class="grid grid-cols-3 gap-1 bg-surface2/80 p-1 rounded-full border border-edge/35">
+            <router-link
+              to="/"
+              class="py-1.5 rounded-full text-center text-xs font-medium transition-all duration-200 truncate px-1"
+              :class="$route.path === '/' ? 'bg-surface text-strong shadow-sm' : 'text-muted hover:text-strong'"
+            >
+              首页
+            </router-link>
+            <router-link
+              to="/admin/tts"
+              class="py-1.5 rounded-full text-center text-xs font-medium transition-all duration-200 truncate px-1"
+              :class="$route.path === '/admin/tts' ? 'bg-surface text-strong shadow-sm' : 'text-muted hover:text-strong'"
+            >
+              TTS 制作
+            </router-link>
+            <router-link
+              to="/admin"
+              class="py-1.5 rounded-full text-center text-xs font-medium transition-all duration-200 truncate px-1"
+              :class="$route.path.startsWith('/admin') && $route.path !== '/admin/tts' ? 'bg-surface text-strong shadow-sm' : 'text-muted hover:text-strong'"
+            >
+              后台管理
+            </router-link>
+          </div>
+        </nav>
       </div>
     </header>
 
-    <main class="flex-1 pb-32">
+    <main class="flex-1 w-full min-w-0 pb-36 sm:pb-32">
       <slot></slot>
     </main>
   </div>
@@ -78,7 +118,7 @@ import { ref, onMounted } from 'vue'
 import { site, loadSite } from '../stores/site'
 
 const THEME_KEY = 'listenbook_theme'
-const isDark = ref(true)
+const isDark = ref(false)
 
 const applyTheme = (dark) => {
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
@@ -94,11 +134,11 @@ const toggleTheme = () => {
 
 onMounted(() => {
   loadSite()
-  let saved = 'dark'
+  let saved = 'light'
   try {
-    saved = localStorage.getItem(THEME_KEY) || 'dark'
+    saved = localStorage.getItem(THEME_KEY) || 'light'
   } catch (e) { /* ignore */ }
-  isDark.value = saved !== 'light'
+  isDark.value = saved === 'dark'
   applyTheme(isDark.value)
 })
 </script>

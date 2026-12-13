@@ -1,124 +1,168 @@
 <template>
   <Layout>
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div class="flex flex-wrap items-center justify-between gap-3 mb-8">
-        <div>
-          <h1 class="text-3xl font-bold text-strong mb-2">专辑管理</h1>
-          <p class="text-muted">管理您的有声书专辑</p>
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+      <!-- 页面头部 -->
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-6 sm:mb-8">
+        <div class="flex items-center gap-3 min-w-0">
+          <router-link
+            to="/admin"
+            class="w-9 h-9 rounded-full bg-surface border border-edge/50 flex items-center justify-center text-muted hover:text-strong transition-colors shrink-0"
+            title="返回管理中心"
+            aria-label="返回管理中心"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+            </svg>
+          </router-link>
+          <div class="min-w-0">
+            <h1 class="text-2xl sm:text-3xl font-semibold tracking-[-0.025em] text-strong">专辑管理</h1>
+            <p class="text-xs sm:text-sm text-muted mt-0.5">共 {{ albums.length }} 部有声书专辑</p>
+          </div>
         </div>
-        <button
-          @click="showAddModal = true"
-          class="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl hover:opacity-90 transition-opacity"
-        >
-          添加专辑
+        <button @click="showAddModal = true" class="apple-btn-primary shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+          </svg>
+          新建专辑
         </button>
       </div>
 
-      <div v-if="loading" class="flex items-center justify-center py-20">
-        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-pink-500"></div>
+      <!-- 加载状态 -->
+      <div v-if="loading" class="space-y-3">
+        <div v-for="n in 4" :key="n" class="apple-card p-4 sm:p-5 h-28 animate-pulse"></div>
       </div>
 
-      <div v-else-if="albums.length === 0" class="text-center py-20 bg-surface rounded-2xl border border-edge">
-        <svg class="w-16 h-16 text-muted mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-        </svg>
-        <h3 class="text-xl font-medium text-muted mb-2">暂无专辑</h3>
-        <p class="text-muted mb-6">点击上方按钮添加您的第一本有声书</p>
-        <button
-          @click="showAddModal = true"
-          class="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl"
-        >
-          添加专辑
+      <!-- 空状态 -->
+      <div v-else-if="albums.length === 0" class="apple-card py-16 px-4 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-surface2 flex items-center justify-center mx-auto mb-4 text-muted">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+          </svg>
+        </div>
+        <h3 class="text-lg font-semibold text-strong mb-1.5">暂无专辑</h3>
+        <p class="text-sm text-muted mb-6">点击上方「新建专辑」创建您的第一本有声书</p>
+        <button @click="showAddModal = true" class="apple-btn-primary">
+          新建专辑
         </button>
       </div>
 
-      <div v-else class="space-y-4">
+      <!-- 专辑列表 -->
+      <div v-else class="space-y-3 sm:space-y-4">
         <div
           v-for="album in albums"
           :key="album.id"
-          class="bg-surface rounded-2xl p-6 border border-edge hover:border-edge transition-colors"
+          class="apple-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4"
         >
-          <div class="flex items-start gap-6">
-            <div class="w-32 h-32 flex-shrink-0 rounded-xl overflow-hidden bg-surface2">
-              <img
-                :src="album.cover_path || album.coverPath || '/default-cover.svg'"
-                :alt="album.title"
-                class="w-full h-full object-cover"
-              />
-            </div>
+          <div class="flex items-center gap-3.5 sm:gap-4 flex-1 min-w-0">
+            <AlbumCover
+              :album="album"
+              size="sm"
+              rounded="rounded-[12px]"
+              class="w-16 h-16 sm:w-20 sm:h-20 shrink-0"
+            />
             <div class="flex-1 min-w-0">
-              <h3 class="text-xl font-bold text-strong mb-2">{{ album.title }}</h3>
-              <p class="text-muted mb-4 line-clamp-2">{{ album.description || '暂无描述' }}</p>
-              <div class="flex items-center gap-4 text-sm text-muted">
-                <span>{{ new Date((album.created_at || album.createdAt || 0) * 1000).toLocaleDateString() }}</span>
-              </div>
+              <h3 class="text-base sm:text-lg font-semibold text-strong truncate" :title="album.title">
+                {{ album.title }}
+              </h3>
+              <p class="text-xs sm:text-sm text-muted line-clamp-2 mt-0.5 break-words">
+                {{ album.description || '暂无描述' }}
+              </p>
+              <p class="text-[11px] text-muted tabular-nums mt-1.5">
+                创建于 {{ new Date((album.created_at || album.createdAt || 0) * 1000).toLocaleDateString() }}
+              </p>
             </div>
-            <div class="flex flex-col gap-3">
-              <button
-                @click="editAlbum(album)"
-                class="px-4 py-2 bg-surface2 text-strong rounded-lg hover:bg-surface2 transition-colors"
-              >
-                编辑
-              </button>
-              <router-link
-                :to="`/admin/albums/${album.id}/chapters`"
-                class="px-4 py-2 bg-pink-500/20 text-pink-400 rounded-lg hover:bg-pink-500/30 transition-colors text-center"
-              >
-                章节
-              </router-link>
-              <button
-                @click="deleteAlbum(album.id)"
-                class="px-4 py-2 bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30 transition-colors"
-              >
-                删除
-              </button>
-            </div>
+          </div>
+
+          <div class="grid grid-cols-3 sm:flex sm:items-center gap-2 shrink-0">
+            <router-link
+              :to="`/admin/albums/${album.id}/chapters`"
+              class="apple-btn-primary !px-3.5 !py-2 !text-xs sm:!text-[13px] text-center"
+            >
+              章节
+            </router-link>
+            <button
+              @click="editAlbum(album)"
+              class="apple-btn-secondary !px-3.5 !py-2 !text-xs sm:!text-[13px]"
+            >
+              编辑
+            </button>
+            <button
+              @click="deleteAlbum(album.id)"
+              class="apple-btn-danger !px-3.5 !py-2 !text-xs sm:!text-[13px]"
+            >
+              删除
+            </button>
           </div>
         </div>
       </div>
     </div>
 
-    <div v-if="showAddModal || showEditModal" class="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div class="bg-surface rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div class="p-6 border-b border-edge">
-          <h2 class="text-2xl font-bold text-strong">{{ showAddModal ? '添加专辑' : '编辑专辑' }}</h2>
+    <!-- 新建 / 编辑弹窗 -->
+    <div
+      v-if="showAddModal || showEditModal"
+      class="fixed inset-0 bg-black/45 backdrop-blur-md flex items-center justify-center z-50 p-4"
+    >
+      <div class="apple-card w-full max-w-xl max-h-[90dvh] overflow-y-auto">
+        <div class="px-5 sm:px-6 py-4 border-b border-edge/45 flex items-center justify-between gap-3">
+          <h2 class="text-lg font-semibold text-strong">{{ showAddModal ? '新建专辑' : '编辑专辑' }}</h2>
+          <button
+            type="button"
+            @click="closeModal"
+            class="w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-strong hover:bg-nav-hover transition-colors"
+            aria-label="关闭"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
         </div>
-        <form @submit.prevent="handleSubmit" class="p-6 space-y-6">
+
+        <form @submit.prevent="handleSubmit" class="p-5 sm:p-6 space-y-5">
           <div>
-            <label class="block text-sm font-medium text-strong2 mb-2">专辑标题 *</label>
+            <label class="block text-xs font-medium text-strong2 mb-1.5">专辑标题 *</label>
             <input
               v-model="form.title"
               type="text"
               required
-              class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500"
+              class="apple-input"
               placeholder="请输入专辑标题"
             />
           </div>
+
           <div>
-            <label class="block text-sm font-medium text-strong2 mb-2">专辑描述</label>
+            <label class="block text-xs font-medium text-strong2 mb-1.5">专辑描述</label>
             <textarea
               v-model="form.description"
-              rows="4"
-              class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500 resize-none"
-              placeholder="请输入专辑描述"
+              rows="3"
+              class="apple-input resize-none"
+              placeholder="请输入专辑描述（可选）"
             ></textarea>
           </div>
+
           <div>
-            <label class="block text-sm font-medium text-strong2 mb-2">专辑封面</label>
-            <div class="flex items-start gap-6">
-              <div class="w-32 h-32 bg-surface2 rounded-xl overflow-hidden flex-shrink-0">
+            <label class="block text-xs font-medium text-strong2 mb-2">专辑封面</label>
+            <div class="flex flex-wrap items-center gap-4">
+              <div class="w-24 h-24 rounded-[14px] overflow-hidden bg-surface2 shrink-0 ring-1 ring-inset ring-strong/10">
                 <img
-                  v-if="form.coverPreview || (editingAlbum && (editingAlbum.cover_path || editingAlbum.coverPath))"
-                  :src="form.coverPreview || editingAlbum.cover_path || editingAlbum.coverPath"
+                  v-if="form.coverPreview"
+                  :src="form.coverPreview"
+                  alt="封面预览"
                   class="w-full h-full object-cover"
                 />
+                <AlbumCover
+                  v-else-if="editingAlbum"
+                  :album="editingAlbum"
+                  size="sm"
+                  rounded="rounded-[14px]"
+                  class="w-full h-full"
+                />
                 <div v-else class="w-full h-full flex items-center justify-center text-muted">
-                  <svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                  <svg class="w-8 h-8 opacity-60" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
                   </svg>
                 </div>
               </div>
-              <div class="flex-1">
+              <div class="flex-1 min-w-[160px]">
                 <input
                   ref="coverInput"
                   type="file"
@@ -129,28 +173,21 @@
                 <button
                   type="button"
                   @click="coverInput.click()"
-                  class="px-4 py-2 bg-surface2 text-strong rounded-lg hover:bg-surface2 transition-colors"
+                  class="apple-btn-secondary !px-4 !py-2 !text-xs sm:!text-sm"
                 >
                   选择图片
                 </button>
-                <p class="text-muted text-sm mt-2">支持 JPG、PNG 格式</p>
+                <p class="text-muted text-xs mt-2">支持 JPG、PNG、WebP；未上传将自动生成典藏排版封面</p>
               </div>
             </div>
           </div>
-          <div class="flex items-center justify-end gap-4 pt-4 border-t border-edge">
-            <button
-              type="button"
-              @click="closeModal"
-              class="px-6 py-3 bg-surface2 text-strong rounded-xl hover:bg-surface2 transition-colors"
-            >
+
+          <div class="flex items-center justify-end gap-2.5 pt-4 border-t border-edge/45">
+            <button type="button" @click="closeModal" class="apple-btn-secondary">
               取消
             </button>
-            <button
-              type="submit"
-              :disabled="submitting"
-              class="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50"
-            >
-              {{ submitting ? '提交中...' : '保存' }}
+            <button type="submit" :disabled="submitting" class="apple-btn-primary">
+              {{ submitting ? '保存中…' : '保存' }}
             </button>
           </div>
         </form>
@@ -161,11 +198,10 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
 import Layout from '../components/Layout.vue'
+import AlbumCover from '../components/AlbumCover.vue'
 import api from '../services/api'
 
-const router = useRouter()
 const albums = ref([])
 const loading = ref(true)
 const showAddModal = ref(false)

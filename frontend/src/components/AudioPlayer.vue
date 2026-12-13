@@ -1,122 +1,170 @@
 <template>
   <Teleport to="body">
     <div
-      class="fixed bottom-0 left-0 right-0 z-50 transition-all duration-500 ease-out"
-      :class="hasChapter ? 'translate-y-0' : 'translate-y-full'"
+      class="fixed bottom-3 sm:bottom-5 left-3 right-3 sm:left-6 sm:right-6 z-50 pb-[env(safe-area-inset-bottom)] pointer-events-none transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      :class="hasChapter ? 'translate-y-0 opacity-100' : 'translate-y-[140%] opacity-0'"
     >
-      <div class="bg-base/95 backdrop-blur-2xl border-t border-edge pb-[env(safe-area-inset-bottom)]">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div class="py-3 sm:py-4">
-            <div class="relative h-2 mb-4 mx-2 group">
-              <div class="absolute inset-0 bg-nav-active rounded-full overflow-hidden">
-                <div
-                  class="h-full bg-gradient-to-r from-pink-500 to-purple-500 rounded-full transition-all duration-75 relative"
-                  :style="{ width: `${displayProgress}%` }"
-                >
-                  <div class="absolute right-0 top-1/2 -translate-y-1/2 w-5 h-5 bg-white rounded-full shadow-lg ring-4 ring-pink-500/50 transition-opacity"></div>
-                </div>
-              </div>
-              <input
-                type="range"
-                :value="displayProgress"
-                @input="handleInput"
-                @change="handleSeekEnd"
-                @touchstart="handleTouchStart"
-                @touchend="handleSeekEnd"
-                @mousedown="handleMouseDown"
-                @mouseup="handleSeekEnd"
-                @mouseleave="isDragging ? handleSeekEnd($event) : null"
-                class="absolute left-0 right-0 -top-4 -bottom-4 w-full h-10 opacity-0 cursor-pointer z-10"
-                min="0"
-                max="100"
-                step="0.1"
+      <div class="max-w-4xl mx-auto rounded-[20px] sm:rounded-[24px] apple-glass bg-surface/88 border border-edge/50 apple-dock-shadow pointer-events-auto overflow-hidden">
+        <!-- 顶部极细可交互进度条 -->
+        <div class="relative h-1.5 flex items-start group/seek cursor-pointer">
+          <div
+            class="w-full bg-strong/[0.08] overflow-visible relative transition-all duration-150"
+            :class="isDragging ? 'h-[5px]' : 'h-[3px] group-hover/seek:h-[5px]'"
+          >
+            <div
+              class="h-full bg-ink transition-[width] duration-75 relative"
+              :style="{ width: `${Math.min(100, Math.max(0, displayProgress))}%` }"
+            >
+              <div
+                class="absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-3 h-3 bg-ink rounded-full shadow-md ring-2 ring-surface transition-opacity duration-150"
+                :class="isDragging ? 'opacity-100 scale-110' : 'opacity-0 group-hover/seek:opacity-100'"
+              ></div>
+            </div>
+          </div>
+          <input
+            type="range"
+            :value="displayProgress"
+            @input="handleInput"
+            @change="handleSeekEnd"
+            @touchstart="handleTouchStart"
+            @touchend="handleSeekEnd"
+            @mousedown="handleMouseDown"
+            @mouseup="handleSeekEnd"
+            @mouseleave="isDragging ? handleSeekEnd($event) : null"
+            class="absolute left-0 right-0 -top-2 -bottom-2 w-full h-7 opacity-0 cursor-pointer z-20"
+            aria-label="播放进度"
+            min="0"
+            max="100"
+            step="0.1"
+          />
+        </div>
+
+        <!-- 移动端极简时间条 -->
+        <div class="sm:hidden flex items-center justify-between px-3.5 -mt-0.5 text-[10px] text-muted tabular-nums">
+          <span>{{ formatTime(displayTime) }}</span>
+          <span>{{ formatTime(duration) }}</span>
+        </div>
+
+        <!-- 错误提示 -->
+        <div v-if="error" class="text-danger text-xs text-center pt-1 px-3 font-medium">
+          {{ error }}
+        </div>
+
+        <!-- 播放器主体 -->
+        <div class="flex items-center justify-between gap-2.5 sm:gap-4 px-3.5 sm:px-5 pt-1.5 pb-2.5 sm:py-3">
+          <!-- 左侧：封面与曲目信息 -->
+          <div class="flex items-center gap-2.5 sm:gap-3.5 flex-1 min-w-0">
+            <router-link
+              v-if="playerStore.state.currentAlbum"
+              :to="`/album/${playerStore.state.currentAlbum.id}`"
+              class="w-10 h-10 sm:w-12 sm:h-12 shrink-0 block group"
+              :title="playerStore.state.currentAlbum.title"
+            >
+              <AlbumCover
+                :album="playerStore.state.currentAlbum"
+                size="sm"
+                rounded="rounded-[10px] sm:rounded-[12px]"
               />
+            </router-link>
+            <div v-else class="w-10 h-10 sm:w-12 sm:h-12 rounded-[10px] sm:rounded-[12px] bg-surface2 flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5 text-muted" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M18 3a1 1 0 00-1.196-.98l-10 2A1 1 0 006 5v9.114A4.369 4.369 0 005 14c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V7.82l8-1.6v5.894A4.37 4.37 0 0015 12c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V3z"/>
+              </svg>
             </div>
-
-            <div v-if="error" class="text-red-400 text-xs text-center mb-2 animate-pulse">
-              {{ error }}
+            <div class="min-w-0 flex-1">
+              <h4
+                class="text-strong font-semibold text-[13px] sm:text-sm truncate leading-snug"
+                :title="playerStore.state.currentChapter?.title"
+              >
+                {{ playerStore.state.currentChapter?.title || '未选择章节' }}
+              </h4>
+              <p
+                class="text-muted text-[11px] sm:text-xs truncate mt-0.5"
+                :title="playerStore.state.currentAlbum?.title"
+              >
+                {{ playerStore.state.currentAlbum?.title || '选择一本有声书开始收听' }}
+              </p>
             </div>
+          </div>
 
-            <div class="flex items-center gap-4 sm:gap-6">
-              <div class="flex items-center gap-3 flex-1 min-w-0">
-                <div v-if="playerStore.state.currentAlbum" class="relative group hidden sm:block">
-                  <div class="absolute -inset-1 bg-gradient-to-r from-pink-500 to-purple-600 rounded-xl blur opacity-40 group-hover:opacity-60 transition-opacity"></div>
-                  <div class="relative w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden shadow-xl ring-1 ring-edge">
-                    <img
-                      :src="playerStore.state.currentAlbum.cover_path || playerStore.state.currentAlbum.coverPath || defaultCover"
-                      :alt="playerStore.state.currentAlbum.title"
-                      class="w-full h-full object-cover"
-                    />
-                  </div>
-                </div>
-                <div v-else class="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-surface flex items-center justify-center hidden sm:flex">
-                  <svg class="w-5 h-5 sm:w-6 sm:h-6 text-muted" fill="currentColor" viewBox="0 0 20 20">
-                    <path d="M18 3a1 1 0 00-1.196-.98l-10 2A1 1 0 006 5v9.114A4.369 4.369 0 005 14c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V7.82l8-1.6v5.894A4.37 4.37 0 0015 12c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V3z"/>
-                  </svg>
-                </div>
-                <div class="min-w-0">
-                  <h4
-                    class="text-strong font-semibold break-all line-clamp-2 leading-snug text-sm sm:text-base"
-                    :title="playerStore.state.currentChapter?.title"
-                  >{{ playerStore.state.currentChapter?.title || '未选择章节' }}</h4>
-                  <p class="text-muted text-xs sm:text-sm truncate" :title="playerStore.state.currentAlbum?.title">{{ playerStore.state.currentAlbum?.title || '选择一本有声书开始播放' }}</p>
-                </div>
-              </div>
+          <!-- 中间：播放控制组 -->
+          <div class="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+            <button
+              @click="togglePlaybackRate"
+              class="px-2 py-1 text-[11px] sm:text-xs font-semibold text-muted hover:text-strong hover:bg-nav-hover rounded-full tabular-nums transition-colors"
+              title="切换倍速"
+            >
+              {{ playbackRate }}x
+            </button>
 
-              <div class="flex items-center gap-2 sm:gap-3">
-                <button
-                  @click="togglePlaybackRate"
-                  class="w-10 h-8 flex items-center justify-center text-muted hover:text-strong transition-colors rounded-lg hover:bg-nav-hover font-bold text-xs sm:text-sm"
-                >
-                  {{ playbackRate }}x
-                </button>
+            <button
+              @click="playPrevious"
+              :disabled="!hasChapter || !canPlayPrevious"
+              class="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center text-strong2 hover:text-strong transition-colors disabled:opacity-25 disabled:pointer-events-none rounded-full hover:bg-nav-hover"
+              title="上一章"
+              aria-label="上一章"
+            >
+              <svg class="w-4 h-4 sm:w-[18px] sm:h-[18px]" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M8.445 14.832A1 1 0 0010 14v-2.798l5.445 3.63A1 1 0 0017 14V6a1 1 0 00-1.555-.832L10 8.798V6a1 1 0 00-1.555-.832l-6 4a1 1 0 000 1.664l6 4z"/>
+              </svg>
+            </button>
 
-                <button
-                  @click="playPrevious"
-                  :disabled="!hasChapter || !canPlayPrevious"
-                  class="w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center text-muted hover:text-strong transition-colors disabled:opacity-30 disabled:cursor-not-allowed rounded-full hover:bg-nav-hover"
-                >
-                  <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 20 20">
-                    <path d="M8.445 14.832A1 1 0 0010 14v-2.798l5.445 3.63A1 1 0 0017 14V6a1 1 0 00-1.555-.832L10 8.798V6a1 1 0 00-1.555-.832l-6 4a1 1 0 000 1.664l6 4z"/>
-                  </svg>
-                </button>
+            <button
+              @click="skipBy(-15)"
+              :disabled="!hasChapter || duration <= 0"
+              class="hidden md:flex w-8 h-8 items-center justify-center text-muted hover:text-strong transition-colors disabled:opacity-25 disabled:pointer-events-none rounded-full hover:bg-nav-hover text-[11px] font-semibold tabular-nums"
+              title="后退 15 秒"
+              aria-label="后退 15 秒"
+            >
+              -15s
+            </button>
 
-                <button
-                  @click="togglePlay"
-                  class="relative w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
-                >
-                  <div class="absolute inset-0 bg-gradient-to-r from-pink-500 to-purple-600 rounded-full shadow-lg shadow-pink-500/30"></div>
-                  <div class="absolute inset-0 bg-nav-active rounded-full opacity-0 hover:opacity-100 transition-opacity"></div>
-                  <svg
-                    v-if="!playerStore.state.isPlaying"
-                    class="w-5 h-5 sm:w-6 sm:h-6 text-strong ml-0.5 relative z-10"
-                    fill="currentColor"
-                    viewBox="0 0 20 20"
-                  >
-                    <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
-                  </svg>
-                  <svg v-else class="w-5 h-5 sm:w-6 sm:h-6 text-strong relative z-10" fill="currentColor" viewBox="0 0 20 20">
-                    <path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zM12.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z"/>
-                  </svg>
-                </button>
+            <button
+              @click="togglePlay"
+              class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-ink text-ink-fg flex items-center justify-center shadow-sm hover:opacity-90 active:scale-95 transition-all mx-0.5"
+              :aria-label="playerStore.state.isPlaying ? '暂停' : '播放'"
+            >
+              <svg
+                v-if="!playerStore.state.isPlaying"
+                class="w-4 h-4 sm:w-5 sm:h-5 ml-0.5"
+                fill="currentColor"
+                viewBox="0 0 20 20"
+              >
+                <path d="M6.3 2.841A1.5 1.5 0 004 4.11V15.89a1.5 1.5 0 002.3 1.269l9.344-5.89a1.5 1.5 0 000-2.538L6.3 2.84z"/>
+              </svg>
+              <svg v-else class="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zM12.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z"/>
+              </svg>
+            </button>
 
-                <button
-                  @click="playNext"
-                  :disabled="!hasChapter || !canPlayNext"
-                  class="w-8 h-8 sm:w-10 sm:h-10 flex items-center justify-center text-muted hover:text-strong transition-colors disabled:opacity-30 disabled:cursor-not-allowed rounded-full hover:bg-nav-hover"
-                >
-                  <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" viewBox="0 0 20 20">
-                    <path d="M4.555 5.168A1 1 0 003 6v8a1 1 0 001.555.832L10 11.202V14a1 1 0 001.555.832l6-4a1 1 0 000-1.664l-6-4A1 1 0 0010 6v2.798L4.555 5.168z"/>
-                  </svg>
-                </button>
-              </div>
+            <button
+              @click="skipBy(15)"
+              :disabled="!hasChapter || duration <= 0"
+              class="hidden md:flex w-8 h-8 items-center justify-center text-muted hover:text-strong transition-colors disabled:opacity-25 disabled:pointer-events-none rounded-full hover:bg-nav-hover text-[11px] font-semibold tabular-nums"
+              title="前进 15 秒"
+              aria-label="前进 15 秒"
+            >
+              +15s
+            </button>
 
-              <div class="hidden sm:flex items-center gap-2 flex-1 justify-end">
-                <span class="text-muted text-xs sm:text-sm font-mono w-12 sm:w-14 text-right">{{ formatTime(displayTime) }}</span>
-                <span class="text-muted text-xs sm:text-sm">/</span>
-                <span class="text-muted text-xs sm:text-sm font-mono w-12 sm:w-14">{{ formatTime(duration) }}</span>
-              </div>
-            </div>
+            <button
+              @click="playNext"
+              :disabled="!hasChapter || !canPlayNext"
+              class="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center text-strong2 hover:text-strong transition-colors disabled:opacity-25 disabled:pointer-events-none rounded-full hover:bg-nav-hover"
+              title="下一章"
+              aria-label="下一章"
+            >
+              <svg class="w-4 h-4 sm:w-[18px] sm:h-[18px]" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M4.555 5.168A1 1 0 003 6v8a1 1 0 001.555.832L10 11.202V14a1 1 0 001.555.832l6-4a1 1 0 000-1.664l-6-4A1 1 0 0010 6v2.798L4.555 5.168z"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- 右侧：桌面及平板时间显示 -->
+          <div class="hidden sm:flex items-center justify-end gap-1.5 flex-1 text-xs text-muted tabular-nums font-medium">
+            <span class="text-strong2">{{ formatTime(displayTime) }}</span>
+            <span class="opacity-45">/</span>
+            <span>{{ formatTime(duration) }}</span>
           </div>
         </div>
       </div>
@@ -127,6 +175,7 @@
 <script setup>
 import { ref, computed, watch, onUnmounted, nextTick } from 'vue'
 import { Howl } from 'howler'
+import AlbumCover from './AlbumCover.vue'
 import playerStore from '../stores/player'
 import api from '../services/api'
 
@@ -139,15 +188,12 @@ const error = ref('')
 const isDragging = ref(false)
 const isSeeking = ref(false)
 const dragProgress = ref(0)
-const lastSeekTarget = ref(0)
 let currentChapterId = null
 let shouldPlayOnLoad = false
 let isInitializing = false
 let lastInitializedChapterId = null
 let lastSavedProgress = 0
 let lastSaveTime = 0
-
-const defaultCover = '/default-cover.svg'
 
 const hasChapter = computed(() => playerStore.state.currentChapter !== null)
 
@@ -240,9 +286,9 @@ const initSound = async () => {
       if (currentChapterId !== chapter.id || lastInitializedChapterId !== chapter.id) {
         return
       }
-      
+
       duration.value = sound.value.duration()
-      
+
       if (playerStore.state.currentChapter && duration.value > 0) {
         playerStore.state.currentChapter.duration = Math.floor(duration.value)
         api.updateChapterDuration(playerStore.state.currentChapter.id, Math.floor(duration.value))
@@ -250,7 +296,7 @@ const initSound = async () => {
       }
 
       restoreProgress(chapter)
-      
+
       if (shouldPlayOnLoad) {
         shouldPlayOnLoad = false
         nextTick(() => {
@@ -267,7 +313,6 @@ const initSound = async () => {
       }
     },
     onseek: () => {
-      // Release seek lock after a small delay to ensure smoother transition
       setTimeout(() => {
         isSeeking.value = false
       }, 100)
@@ -283,7 +328,6 @@ const initSound = async () => {
     onend: () => {
       if (currentChapterId === chapter.id && lastInitializedChapterId === chapter.id) {
         playerStore.state.isPlaying = false
-        // 播放结束保存最终进度（归零，便于下次从头播放）
         lastSavedProgress = 0
         playerStore.state.currentTime = 0
         playerStore.persist()
@@ -322,7 +366,7 @@ const initSound = async () => {
       }
     }
   })
-  
+
   isInitializing = false
 }
 
@@ -345,7 +389,6 @@ const getAudioFormat = (filePath) => {
   return formatMap[ext] || undefined
 }
 
-// 恢复上次播放进度：优先本地持久化位置（刷新/跨页恢复），否则用后端保存的 PlayProgress
 const restoreProgress = async (chapter) => {
   if (!chapter) return
   let p = playerStore.state.currentTime || 0
@@ -356,7 +399,6 @@ const restoreProgress = async (chapter) => {
     } catch (e) { /* 恢复失败不阻塞播放 */ }
   }
   const alive = () => sound.value && currentChapterId === chapter.id && lastInitializedChapterId === chapter.id
-  // 只在还没开始播放时回跳：网络请求返回前用户可能已经手动 seek，不能被旧进度拽回去
   if (p > 0 && alive() && (sound.value.seek() || 0) === 0) {
     sound.value.seek(p)
     currentTime.value = p
@@ -364,7 +406,6 @@ const restoreProgress = async (chapter) => {
   }
 }
 
-// 节流保存播放进度（每 3 秒且位移 >= 5 秒时写入一次）
 const saveProgress = () => {
   if (!sound.value || !currentChapterId) return
   const t = Math.floor(sound.value.seek() || 0)
@@ -389,11 +430,29 @@ const updateProgress = () => {
 
 const togglePlay = () => {
   if (!sound.value) return
-  
+
   if (playerStore.state.isPlaying) {
     sound.value.pause()
   } else {
     sound.value.play()
+  }
+}
+
+const skipBy = (delta) => {
+  if (!sound.value || duration.value <= 0) return
+  const current = Number(sound.value.seek() || 0)
+  const target = Math.max(0, Math.min(duration.value, current + delta))
+  isSeeking.value = true
+  dragProgress.value = (target / duration.value) * 100
+  sound.value.seek(target)
+  currentTime.value = target
+  playerStore.state.currentTime = target
+  playerStore.persist()
+  setTimeout(() => {
+    isSeeking.value = false
+  }, 250)
+  if (playerStore.state.isPlaying) {
+    updateProgress()
   }
 }
 
@@ -412,20 +471,23 @@ const handleInput = (e) => {
 
 const handleSeekEnd = (e) => {
   if (!isDragging.value) return
-  
+
   const val = parseFloat(e.target.value)
   dragProgress.value = val
   isSeeking.value = true
   isDragging.value = false
-  
+
   if (sound.value) {
     const seekTime = (val / 100) * duration.value
     sound.value.seek(seekTime)
     currentTime.value = seekTime
+    setTimeout(() => {
+      isSeeking.value = false
+    }, 250)
   } else {
     isSeeking.value = false
   }
-  
+
   if (sound.value && playerStore.state.isPlaying) {
     updateProgress()
   }
@@ -456,7 +518,6 @@ const togglePlaybackRate = () => {
 
 watch(() => playerStore.state.currentChapter, async (newChapter, oldChapter) => {
   if (!newChapter) {
-    // 当前章节被清空（如删除章节）→ 停止并卸载音频
     if (sound.value) {
       sound.value.unload()
       sound.value = null
@@ -469,13 +530,13 @@ watch(() => playerStore.state.currentChapter, async (newChapter, oldChapter) => 
     duration.value = 0
     return
   }
-  
+
   if (oldChapter && oldChapter.id !== newChapter.id) {
     lastInitializedChapterId = null
     lastSavedProgress = 0
     lastSaveTime = 0
   }
-  
+
   shouldPlayOnLoad = playerStore.state.isPlaying
   await initSound()
 }, { immediate: true })
