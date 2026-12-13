@@ -10,6 +10,8 @@ package main
 //   4. 环境变量保留为兜底（MIMO_API_KEY），方便容器化部署时用 Secret 注入。
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log"
@@ -29,16 +31,19 @@ import (
 )
 
 const (
-	keySiteName     = "site_name"
-	keySiteSubtitle = "site_subtitle"
-	keySiteLogo     = "site_logo"
-	keyMimoAPIKey   = "mimo_api_key"
-	keyLLMEndpoint  = "llm_endpoint"
-	keyLLMModel     = "llm_model"
-	keyLLMAPIKey    = "llm_api_key"
-	keyLLMPrompt    = "llm_prompt"
-	keyLLMVision    = "llm_vision"
-	keyLLMMaxPages  = "llm_max_pages"
+	keySiteName           = "site_name"
+	keySiteSubtitle       = "site_subtitle"
+	keySiteLogo           = "site_logo"
+	keyMimoAPIKey         = "mimo_api_key"
+	keyLLMEndpoint        = "llm_endpoint"
+	keyLLMModel           = "llm_model"
+	keyLLMAPIKey          = "llm_api_key"
+	keyLLMPrompt          = "llm_prompt"
+	keyLLMVision          = "llm_vision"
+	keyLLMMaxPages        = "llm_max_pages"
+	keyMCPToken           = "mcp_token"
+	keyMCPPublicBaseURL   = "mcp_public_base_url"
+	keyXiaozhiMCPEndpoint = "xiaozhi_mcp_endpoint"
 )
 
 const (
@@ -74,14 +79,17 @@ var (
 
 func settingsDefaults() map[string]string {
 	return map[string]string{
-		keySiteName:     defaultSiteName,
-		keySiteSubtitle: defaultSiteSubtitle,
-		keySiteLogo:     "",
-		keyLLMEndpoint:  defaultLLMEndpoint,
-		keyLLMModel:     defaultLLMModel,
-		keyLLMPrompt:    defaultPDFPrompt,
-		keyLLMVision:    "1",
-		keyLLMMaxPages:  fmt.Sprintf("%d", defaultLLMMaxPages),
+		keySiteName:           defaultSiteName,
+		keySiteSubtitle:       defaultSiteSubtitle,
+		keySiteLogo:           "",
+		keyLLMEndpoint:        defaultLLMEndpoint,
+		keyLLMModel:           defaultLLMModel,
+		keyLLMPrompt:          defaultPDFPrompt,
+		keyLLMVision:          "1",
+		keyLLMMaxPages:        fmt.Sprintf("%d", defaultLLMMaxPages),
+		keyMCPToken:           "",
+		keyMCPPublicBaseURL:   "",
+		keyXiaozhiMCPEndpoint: "",
 	}
 }
 
@@ -215,6 +223,36 @@ func resolvedPDFPrompt() string {
 	return defaultPDFPrompt
 }
 
+func resolvedMCPToken() (string, string) {
+	if v := strings.TrimSpace(getSetting(keyMCPToken)); v != "" {
+		return v, "settings"
+	}
+	if v := strings.TrimSpace(os.Getenv("MCP_TOKEN")); v != "" {
+		return v, "env"
+	}
+	return "", ""
+}
+
+func resolvedMCPPublicBaseURL() (string, string) {
+	if v := strings.TrimRight(strings.TrimSpace(getSetting(keyMCPPublicBaseURL)), "/"); v != "" {
+		return v, "settings"
+	}
+	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")), "/"); v != "" {
+		return v, "env"
+	}
+	return "", ""
+}
+
+func resolvedXiaozhiMCPEndpoint() (string, string) {
+	if v := strings.TrimSpace(getSetting(keyXiaozhiMCPEndpoint)); v != "" {
+		return v, "settings"
+	}
+	if v := strings.TrimSpace(os.Getenv("XIAOZHI_MCP_ENDPOINT")); v != "" {
+		return v, "env"
+	}
+	return "", ""
+}
+
 // maskSecret 展示用掩码：保留头尾，中间打码，避免后台页面泄露完整密钥
 func maskSecret(s string) string {
 	if s == "" {
@@ -225,6 +263,42 @@ func maskSecret(s string) string {
 		return strings.Repeat("*", len(r))
 	}
 	return string(r[:6]) + strings.Repeat("*", 6) + string(r[len(r)-4:])
+}
+
+// maskURLSecret 对包含鉴权参数的 URL 做脱敏（如 wss://api.xiaozhi.me/mcp/?token=...）
+func maskURLSecret(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return maskSecret(trimmed)
+	}
+	if u.User != nil {
+		if _, hasPwd := u.User.Password(); hasPwd {
+			u.User = url.UserPassword(u.User.Username(), "******")
+		}
+	}
+	if u.RawQuery != "" {
+		parts := strings.Split(u.RawQuery, "&")
+		for i, part := range parts {
+			k, v, hasEq := strings.Cut(part, "=")
+			if !hasEq || v == "" {
+				continue
+			}
+			val := v
+			if unescaped, err := url.QueryUnescape(v); err == nil && unescaped != "" {
+				val = unescaped
+			}
+			parts[i] = k + "=" + maskSecret(val)
+		}
+		u.RawQuery = strings.Join(parts, "&")
+	}
+	if u.Fragment != "" {
+		u.Fragment = maskSecret(u.Fragment)
+	}
+	return u.String()
 }
 
 // ---- HTTP 接口 ----
@@ -241,23 +315,35 @@ func publicSiteHandler(c *gin.Context) {
 func settingsResponse() gin.H {
 	mimoKey, mimoSource := resolvedMimoAPIKey()
 	llmKey, llmSource := resolvedLLMAPIKey()
+	mcpToken, mcpTokenSource := resolvedMCPToken()
+	publicBaseURL, publicBaseURLSource := resolvedMCPPublicBaseURL()
+	xiaozhiEndpoint, xiaozhiEndpointSource := resolvedXiaozhiMCPEndpoint()
 	return gin.H{
-		"site_name":            getSetting(keySiteName),
-		"site_subtitle":        getSetting(keySiteSubtitle),
-		"site_logo":            getSetting(keySiteLogo),
-		"mimo_console_url":     MimoConsoleURL,
-		"mimo_api_key_set":     mimoKey != "",
-		"mimo_api_key_preview": maskSecret(mimoKey),
-		"mimo_api_key_source":  mimoSource,
-		"llm_endpoint":         getSetting(keyLLMEndpoint),
-		"llm_model":            getSetting(keyLLMModel),
-		"llm_api_key_set":      llmKey != "",
-		"llm_api_key_preview":  maskSecret(llmKey),
-		"llm_api_key_source":   llmSource,
-		"llm_prompt":           getSetting(keyLLMPrompt),
-		"llm_prompt_default":   defaultPDFPrompt,
-		"llm_vision":           settingBool(keyLLMVision),
-		"llm_max_pages":        settingInt(keyLLMMaxPages, defaultLLMMaxPages),
+		"site_name":                    getSetting(keySiteName),
+		"site_subtitle":                getSetting(keySiteSubtitle),
+		"site_logo":                    getSetting(keySiteLogo),
+		"mimo_console_url":             MimoConsoleURL,
+		"mimo_api_key_set":             mimoKey != "",
+		"mimo_api_key_preview":         maskSecret(mimoKey),
+		"mimo_api_key_source":          mimoSource,
+		"llm_endpoint":                 getSetting(keyLLMEndpoint),
+		"llm_model":                    getSetting(keyLLMModel),
+		"llm_api_key_set":              llmKey != "",
+		"llm_api_key_preview":          maskSecret(llmKey),
+		"llm_api_key_source":           llmSource,
+		"llm_prompt":                   getSetting(keyLLMPrompt),
+		"llm_prompt_default":           defaultPDFPrompt,
+		"llm_vision":                   settingBool(keyLLMVision),
+		"llm_max_pages":                settingInt(keyLLMMaxPages, defaultLLMMaxPages),
+		"mcp_token_set":                mcpToken != "",
+		"mcp_token_preview":            maskSecret(mcpToken),
+		"mcp_token_source":             mcpTokenSource,
+		"mcp_public_base_url":          publicBaseURL,
+		"mcp_public_base_url_source":   publicBaseURLSource,
+		"xiaozhi_mcp_endpoint_set":     xiaozhiEndpoint != "",
+		"xiaozhi_mcp_endpoint_preview": maskURLSecret(xiaozhiEndpoint),
+		"xiaozhi_mcp_endpoint_source":  xiaozhiEndpointSource,
+		"xiaozhi_mcp_status":           xiaozhiBridge.Status(),
 		"defaults": gin.H{
 			"site_name":     defaultSiteName,
 			"site_subtitle": defaultSiteSubtitle,
@@ -275,15 +361,18 @@ func adminGetSettingsHandler(c *gin.Context) {
 }
 
 type settingsUpdatePayload struct {
-	SiteName     *string `json:"site_name"`
-	SiteSubtitle *string `json:"site_subtitle"`
-	MimoAPIKey   *string `json:"mimo_api_key"`
-	LLMEndpoint  *string `json:"llm_endpoint"`
-	LLMModel     *string `json:"llm_model"`
-	LLMAPIKey    *string `json:"llm_api_key"`
-	LLMPrompt    *string `json:"llm_prompt"`
-	LLMVision    *bool   `json:"llm_vision"`
-	LLMMaxPages  *int    `json:"llm_max_pages"`
+	SiteName           *string `json:"site_name"`
+	SiteSubtitle       *string `json:"site_subtitle"`
+	MimoAPIKey         *string `json:"mimo_api_key"`
+	LLMEndpoint        *string `json:"llm_endpoint"`
+	LLMModel           *string `json:"llm_model"`
+	LLMAPIKey          *string `json:"llm_api_key"`
+	LLMPrompt          *string `json:"llm_prompt"`
+	LLMVision          *bool   `json:"llm_vision"`
+	LLMMaxPages        *int    `json:"llm_max_pages"`
+	MCPToken           *string `json:"mcp_token"`
+	MCPPublicBaseURL   *string `json:"mcp_public_base_url"`
+	XiaozhiMCPEndpoint *string `json:"xiaozhi_mcp_endpoint"`
 }
 
 // secretUpdate 解析密钥字段的三种语义：不传=保持不变，空串=保持不变，__clear__=清空
@@ -363,12 +452,81 @@ func adminUpdateSettingsHandler(c *gin.Context) {
 	if changed, v := secretUpdate(req.LLMAPIKey); changed {
 		pairs[keyLLMAPIKey] = v
 	}
+	if req.MCPPublicBaseURL != nil {
+		base := strings.TrimRight(strings.TrimSpace(*req.MCPPublicBaseURL), "/")
+		if base != "" {
+			u, err := url.Parse(base)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "对外访问地址必须是 http(s) 开头的完整地址，如 https://book.example.com"})
+				return
+			}
+		}
+		pairs[keyMCPPublicBaseURL] = truncateRunes(base, 500)
+	}
+	if changed, v := secretUpdate(req.MCPToken); changed {
+		pairs[keyMCPToken] = truncateRunes(v, 300)
+	}
+	xiaozhiChanged := false
+	if changed, v := secretUpdate(req.XiaozhiMCPEndpoint); changed {
+		if v != "" {
+			u, err := url.Parse(v)
+			if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "小智 MCP 接入点必须是 ws:// 或 wss:// 开头的完整 WebSocket 地址"})
+				return
+			}
+		}
+		pairs[keyXiaozhiMCPEndpoint] = truncateRunes(v, 2000)
+		xiaozhiChanged = true
+	}
 
 	if err := setSettings(pairs); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存配置失败: " + err.Error()})
 		return
 	}
+	if xiaozhiChanged {
+		ep, _ := resolvedXiaozhiMCPEndpoint()
+		xiaozhiBridge.Reconfigure(ep)
+	}
 	c.JSON(http.StatusOK, settingsResponse())
+}
+
+// adminGenerateMCPTokenHandler 生成新的 MCP 专用访问令牌（明文仅在本次响应返回一次）
+func adminGenerateMCPTokenHandler(c *gin.Context) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "生成随机令牌失败: " + err.Error()})
+		return
+	}
+	token := "lb_mcp_" + hex.EncodeToString(b)
+	if err := setSetting(keyMCPToken, token); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存 MCP Token 失败: " + err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"token":    token,
+		"settings": settingsResponse(),
+	})
+}
+
+func adminGetMCPStatusHandler(c *gin.Context) {
+	c.JSON(http.StatusOK, xiaozhiBridge.Status())
+}
+
+func adminReconnectXiaozhiHandler(c *gin.Context) {
+	ep, _ := resolvedXiaozhiMCPEndpoint()
+	if ep == "" {
+		c.JSON(http.StatusOK, gin.H{
+			"ok":     false,
+			"error":  "尚未配置小智 MCP 接入点",
+			"status": xiaozhiBridge.Status(),
+		})
+		return
+	}
+	xiaozhiBridge.ReconnectNow()
+	c.JSON(http.StatusOK, gin.H{
+		"ok":     true,
+		"status": xiaozhiBridge.Status(),
+	})
 }
 
 var allowedBrandingExts = map[string]bool{

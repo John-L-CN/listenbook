@@ -163,6 +163,15 @@ export default {
     // 测试会真的发一次最小推理请求，给足超时
     return api.post('/admin/settings/llm/test', null, { timeout: LONG_TIMEOUT })
   },
+  generateMCPToken() {
+    return api.post('/admin/settings/mcp/token/generate')
+  },
+  getMCPStatus() {
+    return api.get('/admin/settings/mcp/status')
+  },
+  reconnectXiaozhiMCP() {
+    return api.post('/admin/settings/mcp/reconnect')
+  },
 
   // MiMo TTS 密钥（TTS 页面内填写）
   getMimoKey() {

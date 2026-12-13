@@ -346,6 +346,8 @@ func main() {
 	ensureDefaultCover()
 	initDB()
 	loadSettings()
+	xiaozhiBridge.Start()
+	defer xiaozhiBridge.Stop()
 	initDoubaoTTS()
 	recoverInterruptedTasks()
 	startLoginPruner()
@@ -379,6 +381,11 @@ func main() {
 	}
 
 	r.GET("/health", healthHandler)
+
+	// MCP Streamable HTTP（兼容 xiaozhi-esp32-server 与通用 MCP 客户端）
+	r.POST("/mcp", mcpAuthMiddleware, mcpHTTPPostHandler)
+	r.GET("/mcp", mcpAuthMiddleware, mcpHTTPGetHandler)
+	r.DELETE("/mcp", mcpAuthMiddleware, mcpHTTPDeleteHandler)
 
 	api := r.Group("/api")
 	{
@@ -424,7 +431,7 @@ func main() {
 		// 站点品牌（公开：首页/布局页渲染名称与 Logo 用）
 		api.GET("/site", publicSiteHandler)
 
-		// 后台设置中心（站点品牌、MiMo Key、讲读大模型配置）
+		// 后台设置中心（站点品牌、MiMo Key、讲读大模型、小智 AI / MCP 配置）
 		admin := api.Group("/admin", authMiddleware)
 		{
 			admin.GET("/settings", adminGetSettingsHandler)
@@ -432,6 +439,22 @@ func main() {
 			admin.POST("/settings/logo", adminUploadLogoHandler)
 			admin.DELETE("/settings/logo", adminDeleteLogoHandler)
 			admin.POST("/settings/llm/test", adminTestLLMHandler)
+			admin.POST("/settings/mcp/token/generate", adminGenerateMCPTokenHandler)
+			admin.GET("/settings/mcp/status", adminGetMCPStatusHandler)
+			admin.POST("/settings/mcp/reconnect", adminReconnectXiaozhiHandler)
+		}
+
+		// 精简公开绘本播放 API（供外部 MCP / 网关 / 自动化脚本调用；配置 mcp_token 后自动鉴权）
+		open := api.Group("/open", mcpAuthMiddleware)
+		{
+			open.GET("/books", openListBooksHandler)
+			open.GET("/books/:id", openGetBookHandler)
+			open.GET("/search", openSearchHandler)
+			open.GET("/play", openPlayHandler)
+			open.GET("/chapters/:id", openGetChapterHandler)
+			open.GET("/chapters/:id/stream", openStreamChapterHandler)
+			open.HEAD("/chapters/:id/stream", openStreamChapterHandler)
+			open.POST("/chapters/:id/progress", openSaveProgressHandler)
 		}
 
 		tts := api.Group("/tts")
@@ -593,6 +616,7 @@ func healthHandler(c *gin.Context) {
 		"database":     dbOK,
 		"doubao_ready": doubaoTTS != nil,
 		"browser_qr":   browserQREnabled(),
+		"xiaozhi_mcp":  xiaozhiBridge.State(),
 	})
 }
 
@@ -631,8 +655,8 @@ func corsMiddleware() gin.HandlerFunc {
 				c.Header("Vary", "Origin")
 				c.Header("Access-Control-Allow-Credentials", "true")
 				c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Authorization")
-				c.Header("Access-Control-Expose-Headers", "Content-Length")
+				c.Header("Access-Control-Allow-Headers", "Origin, Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version, X-MCP-Token")
+				c.Header("Access-Control-Expose-Headers", "Content-Length, Mcp-Session-Id")
 				c.Header("Access-Control-Max-Age", "43200")
 			} else {
 				log.Printf("[CORS] 拒绝跨域来源: origin=%s host=%s", origin, c.Request.Host)

@@ -177,18 +177,40 @@ docker compose up -d --build
 
 如果你家里也有在玩 **小智 AI**，可以把部署在 NAS 上的 ListenBook 接入小智 AI 的 **MCP 服务**。孩子不用拿手机、也不用找点读笔，直接喊一声：
 
-> “小智，帮我讲一下《xxx》绘本！”
+> “小智，帮我讲一下《小猪佩奇下雪了》绘本！”
 
-即可通过 MCP 搜索书库并播放对应的绘本音频。
+即可通过 MCP 搜索书库并播放对应的绘本音频。ListenBook 现已**内置完整 MCP 服务与精简播放接口**，支持三种接入方式：
 
-ListenBook 为检索与播放提供了**无需登录鉴权的公开只读接口**，写一个轻量的 MCP Tool 桥接即可快速接入：
+1. **方式一：小智官方云端 WSS 直连（推荐，零额外脚本）**
+   - 登录「**后台管理 → 系统设置**」→ 找到「**小智 AI / MCP 接入**」卡片。
+   - 从小智控制台（`xiaozhi.me`）对应智能体「配置角色 → MCP 接入点」复制 `wss://api.xiaozhi.me/mcp/?token=...` 并保存。
+   - 建议同步填写「**对外访问地址（Public Base URL）**」（如 `http://192.168.1.15:8080` 或反代域名 `https://book.example.com`），确保生成的音频直链完整可用。
+   - 后端会直接与小智云端维护 WSS 长连接（自动心跳与断线重连），无需额外启动 `mcp_pipe.py`。
+2. **方式二：Streamable HTTP MCP（`POST /mcp`）**
+   - 适用于自建 `xiaozhi-esp32-server` 或其他支持 Streamable HTTP 的 MCP 客户端与网关。
+   - 同时支持标准 `resource_link`（`resource://read_from_http`）+ `resources/read` 分页流式读取本地音频，也支持直接返回音频直链。
+3. **方式三：精简公开播放 HTTP API（`/api/open/*`）**
+   - 适合自建桥接脚本、Home Assistant 或自动化流程直接调用：
 
 | 接口 | 方法 | 用途 |
 |---|---|---|
-| `/api/albums` | `GET` | 获取全部绘本专辑列表（含 `id`、`title`、`description`） |
-| `/api/albums/:id/chapters` | `GET` | 获取指定专辑下的全部章节列表（含 `title`、`file_path`、`duration`） |
-| `/api/search?q=<关键词>` | `GET` | 按绘本名或章节名模糊搜索匹配结果 |
-| `/static/audio/<文件名>` | `GET` | 音频直链（支持 Range 拖拽/流式播放） |
+| `/api/open/books` | `GET` | 获取全部绘本专辑列表（支持 `?q=` 与 `?limit=`） |
+| `/api/open/books/:id` | `GET` | 获取指定专辑详情与全部章节目录 |
+| `/api/open/search?q=<关键词>` | `GET` | 按绘本名或故事名智能检索专辑与章节 |
+| `/api/open/play?q=<关键词>` | `GET` | 一站式解析播放目标（支持 `q`、`album_id`、`chapter_id`、`album`、`chapter`、`index`、`random=1`、`resume=1`） |
+| `/api/open/chapters/:id` | `GET` | 获取单个章节详情与上下集信息 |
+| `/api/open/chapters/:id/stream` | `GET` / `HEAD` | 绘本音频流式直链（支持 HTTP `Range` 断点续传） |
+| `/api/open/chapters/:id/progress` | `POST` | 上报当前章节播放进度秒数（`{"progress": 120}`） |
+
+**内置 6 个 MCP 工具**：
+- `list_books`：列出书库中的全部绘本专辑
+- `search_books`：按绘本名称、故事标题或组合词搜索
+- `get_book_chapters`：获取指定专辑下的全部章节列表
+- `play_book`：检索并准备播放绘本（支持「专辑+章节」连读、按集数、续播、随机）
+- `next_chapter`：切换到同一绘本的下一集或上一集
+- `update_play_progress`：保存当前章节播放秒数进度
+
+> **可选鉴权与安全**：在「系统设置 → MCP 专用 Token」可一键生成或清空访问令牌（也可通过环境变量 `MCP_TOKEN` 兜底）。留空时 `/mcp` 与 `/api/open/*` 免鉴权只读；配置后须携带 `Authorization: Bearer <token>`、`X-MCP-Token: <token>` 或 `?token=<token>`，且与后台 `ADMIN_PASSWORD` 严格隔离。`resources/read` 仅读取本地已入库绘本音频，拒绝外链与路径穿越。
 
 ---
 
@@ -206,6 +228,9 @@ ListenBook 为检索与播放提供了**无需登录鉴权的公开只读接口*
 | `CORS_ORIGINS` | 否 | 允许的跨域来源（逗号分隔），配置公网反向代理域名时建议显式填写 |
 | `BROWSER_QR_URL` | 否 | 浏览器扫码 sidecar 地址（如 `http://browser-login:8099`），配置后才显示「浏览器扫码」按钮 |
 | `TTS_MAX_TASKS` | 否 | 同时执行的 TTS 任务并发数，默认 `2`（范围 `1~8`） |
+| `MCP_TOKEN` | 否 | MCP 与 `/api/open/*` 的专用访问令牌兜底（留空免鉴权，也可在系统设置页生成） |
+| `PUBLIC_BASE_URL` | 否 | 对外访问根地址（用于生成音频直链，如 `https://book.example.com`） |
+| `XIAOZHI_MCP_ENDPOINT` | 否 | 小智官方控制台 WSS MCP 接入点兜底（也可在系统设置页填写） |
 | `TRUSTED_PROXIES` | 否 | 受信反代网段，默认 `127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` |
 | `SQL_LOG_LEVEL` | 否 | GORM 日志级别：`info` / `warn` / `error` / `silent` |
 | `DOUBAO_DEBUG` | 否 | 设为 `1` 打印豆包 WebSocket 逐帧日志（排障用，平时保持 `0`） |
@@ -242,7 +267,7 @@ tar -czf listenbook-data-$(date +%Y%m%d).tar.gz ./data
 - **豆包直连报错 `710020202`**：多为 Cookie 与当前出口 IP 不匹配或 WebSocket 协议参数更新，可在部署网络环境下重新获取 Cookie 或对照 [docs/豆包TTS与扫码登录.md](docs/豆包TTS与扫码登录.md) 排查。
 - **本地开发或更新代码后页面还是旧版本**：Docker 镜像是构建产物快照，需重建镜像并重启，可执行 `./deploy.sh build` 再用 `./deploy.sh verify` 验证磁盘产物、镜像和运行容器三方一致。
 - **容器内代理环境变量干扰出网**：若宿主机给 Docker 注入了指向 `127.0.0.1` 的 `HTTP_PROXY`，会导致容器内连不上外网，请在 compose 中显式清空 `HTTP_PROXY` / `HTTPS_PROXY`。
-- **如何查看服务健康状态**：请求 `GET /health`，正常返回 `status: "ok"` 以及 `database`、`doubao_ready`、`browser_qr` 状态。
+- **如何查看服务健康状态**：请求 `GET /health`，正常返回 `status: "ok"` 以及 `database`、`doubao_ready`、`browser_qr`、`xiaozhi_mcp` 状态。
 
 ### 技术栈与本地开发
 
