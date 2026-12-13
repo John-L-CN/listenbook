@@ -193,6 +193,8 @@ tar -czf listenbook-data-$(date +%Y%m%d).tar.gz ./data
 
 ## 常见问题
 
+**部署后页面还是旧版本**：`listenbook-frontend/backend:latest` 是构建结果的快照，磁盘产物更新后必须重建镜像，只 `docker compose restart` 或面板里“重新部署”会继续用旧镜像。用 `./deploy.sh build` 重新编译并重建，再用 `./deploy.sh verify` 做三方比对（磁盘产物 / 镜像 / 运行容器）。
+
 **前端 403 Forbidden**：镜像构建时 `COPY dist` 后权限不足，Dockerfile 中已包含 `chmod -R a+rX /usr/share/nginx/html`。
 
 **豆包直连报 710020202 / 710012001**：前者多为 WebSocket 参数与豆包当前协议不一致，后者是 Cookie 过期，重新扫码即可。
