@@ -1,0 +1,5 @@
+FROM listenbook-browser-login:latest
+WORKDIR /app
+COPY server.js ./server.js
+EXPOSE 8099
+CMD ["node", "server.js"]
