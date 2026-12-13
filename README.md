@@ -1,207 +1,282 @@
-# ListenBook · 有声书播放器
+# ListenBook · 家庭有声绘本与故事播放器
 
-一个自托管的有声书管理与播放应用：专辑/章节管理、在线播放与进度记录、TTS 有声书自动制作，前后端可一键 Docker 部署。
+> 把家里买来的纸质绘本，几分钟变成带感情、有情境、随时随地都能听的专属有声书库。
 
-> 前端 Vue 3 + Vite，后端 Go + Gin + SQLite，TTS 支持豆包直连与 MiMo 两种引擎，并可用大模型把绘本 PDF 讲成故事。
+---
 
-## 功能特性
+## 为什么做这个项目（初衷）
 
-- **专辑浏览**：专辑列表、封面、搜索
-- **音频播放**：内置播放器、播放进度持久化、移动端布局适配
-- **后台管理**：专辑增删改、封面上传、章节上传/排序/删除、整专辑 ZIP 下载
-- **TTS 有声书制作**：长文本智能分段 → 并发合成 → 自动生成章节
-  - 豆包 TTS 直连（WebSocket，需豆包网页登录 Cookie）
-  - MiMo TTS 2.5（官方 API，API Key 可在页面内填写，附控制台引导链接）
-- **绘本 PDF 自动讲读**：上传绘本 PDF → 抽文字 + 渲染页面图 → 大模型生成带「XX 说：」的讲读稿 → 直接作为 TTS 文本
-- **后台设置中心**：网站名称、副标题、Logo 自定义；MiMo Key；讲读大模型的端点/模型/Key/提示词（默认提示词可一键恢复）
-- **登录与鉴权**：管理接口 Bearer Token，未设置密码时每次启动随机生成
-- **可选：浏览器扫码登录**：用真实 Chromium 完成豆包扫码登录并回写 Cookie（见下文）
+孩子慢慢长大，每天都要缠着讲好多本绘本，从早讲到晚真是讲得口干舌燥。后来发现孩子平时特别喜欢和豆包聊天，我就在想：**干脆让豆包来给她讲绘本吧！**
 
-## 技术栈
+试着把绘本拍成 PDF 整理成讲读稿，再合成声音放给孩子听，结果**效果出奇地好，孩子非常喜欢**，甚至比我自己念得还入戏。为了让全家人随时能听、能管理书库，还能导出给点读笔或接上小智 AI，就顺手写了这个自托管有声绘本系统 **ListenBook**。
 
-| 层 | 技术 |
-|---|---|
-| 前端 | Vue 3、Vite、Vue Router、Tailwind CSS、Axios、Howler.js |
-| 后端 | Go、Gin、GORM + SQLite、gorilla/websocket（豆包 TTS 直连） |
-| 可选 sidecar | Node.js + Playwright（真实 Chromium，用于豆包扫码登录） |
+整套流程里，**唯一需要人动手操作的，基本只有「用夸克把绘本扫描成 PDF，上传到软件」**，剩下的交给模型和程序自己跑完。
 
-## 快速开始
+---
 
-### Docker Compose（推荐）
+## 整体流程一览
+
+```text
+  纸质绘本
+     │
+     ▼  (唯一人工步骤：手机拍照扫一扫)
+  夸克扫描成 PDF ──▶ 上传到 ListenBook（或直接粘贴讲读稿）
+     │
+     ├── 路线 A【全自动 · 超低成本】
+     │   软件内置大模型读图 + 抽字（实测 DeepSeek v4.1flash 闲时约 4 分钱/本）
+     │
+     └── 路线 B【0 元白嫖 · 一分钱不花】
+         把 PDF + 提示词发给豆包，把豆包回复粘贴回软件
+     │
+     ▼  (自动补全「XX 说：……」对话归属)
+  TTS 语音合成（自动智能分段 + 并发合成 + 合并生成专辑章节）
+     │
+     ├── 豆包 TTS（逆向直连 · 强烈推荐）：自带感情和情境，孩子超爱听
+     └── MiMo TTS 2.5（免费 / 官方 API）：免 Cookie 维护，支持音色设计
+     │
+     ▼
+  三种日常听书方式
+     ├── ① 手机打开浏览器访问 NAS 直接播放（支持进度续播）
+     ├── ② 一键打包下载音频，做成点读贴让孩子自己点读
+     └── ③ 对接小智 AI 的 MCP，直接语音唤醒小智来播放
+```
+
+---
+
+## 快速开始：两种运行方式
+
+你可以按自己的设备情况任选一种，数据格式完全一致，日后随时迁移。
+
+### 方式一：单文件本机运行（无需 NAS / Docker）
+
+适合想先在电脑上尝鲜、或者家里没有 NAS 的同学：
+
+1. 直接运行对应平台的单文件便携版 / 桌面客户端（Windows 便携 `.exe` 或安装包、Linux `AppImage` / `.deb`、macOS `.dmg`），双击即可启动，内置 Go 后端与前端页面，数据全存在本地：
+   - **Windows**：`%APPDATA%\ListenBook\data`
+   - **macOS**：`~/Library/Application Support/ListenBook/data`
+   - **Linux**：`~/.config/ListenBook/data`
+2. 首次启动会在上述数据同级目录自动生成随机管理密码文件 `admin-password.txt`（想改密码直接编辑后重启即可）。
+3. **跨设备迁移**：以后买了 NAS，只要把本地的 `data/` 文件夹完整拷贝到 NAS 挂载目录，Docker 版立刻无缝接管所有专辑、章节和进度。
+
+> **小提示**：如果在纯本机环境直接使用软件内置的「PDF 自动讲读」，系统需可用 `poppler` 工具（`pdftotext` / `pdftoppm`）；如果走下面介绍的「**0 元白嫖方案**」直接把豆包的讲读稿粘贴进来，则无需任何额外系统依赖。
+
+### 方式二：Docker Compose 部署到 NAS（推荐，多设备共享）
+
+部署在飞牛 fnOS / 群晖 / 威联通或任意 Linux 服务器上，手机、平板、电脑、点读制作与小智 AI 全部共用同一个书库：
 
 ```bash
-git clone <this-repo> listenbook
+git clone https://github.com/John-L-CN/listenbook.git
 cd listenbook
-cp .env.example .env        # 至少填 ADMIN_PASSWORD
+cp .env.example .env        # 建议至少修改 ADMIN_PASSWORD
 docker compose up -d --build
 ```
 
-- 前端：<http://localhost:8080>
-- 后端 API：<http://localhost:3002/api>
-- 后台管理：<http://localhost:8080/admin>
+部署完成后在浏览器打开：
 
-首次访问后台使用 `.env` 中的 `ADMIN_PASSWORD` 登录。
+- **前台听书页**：`http://<你的NAS_IP>:8080`
+- **后台管理入口**：`http://<你的NAS_IP>:8080/admin`（使用 `.env` 中设置的 `ADMIN_PASSWORD` 登录）
+- **后端 API**：`http://<你的NAS_IP>:3002/api`
 
-### 本地开发
+> **说明**：`backend/Dockerfile` 已内置 `poppler-utils`，部署后即可直接使用 PDF 上传解析；若需要使用豆包「浏览器扫码登录」功能，可在 `.env` 启用 `BROWSER_QR_URL=http://browser-login:8099` 并用下方命令带上 Playwright sidecar 启动：
+>
+> ```bash
+> docker compose --profile browser up -d --build
+> ```
 
-```bash
-# 后端（默认 3000 端口）
-cd backend && go mod download && go run .
+---
 
-# 前端（默认 5173 端口，代理到 3000）
-cd frontend && npm install && npm run dev
+## 保姆级使用教程：把一本绘本变成有声书
+
+### 第 1 步：用夸克把绘本扫成 PDF（唯一需要动手的环节）
+
+1. 打开手机上的**夸克 App**（扫描王 / 文档扫描功能）。
+2. 把绘本摊平，一页一页拍下来（尽量把页面边框和画面文字都拍清楚，歪斜会自动矫正）。
+3. 导出为 **PDF 文件**，发送到电脑或直接在手机浏览器打开 ListenBook 后台准备上传。
+
+### 第 2 步：PDF 转成讲读稿（两条路线任选）
+
+绘本里很多对话气泡没有写明是谁在说话，直接拿普通 OCR 文字去朗读会念得很干瘪混乱。ListenBook 会让大模型同时“看图 + 读字”，把故事重新组织成带「**XX 说：……**」且口语生动、适合给孩子听的讲读稿。
+
+#### 路线 A：软件内置自动解析（省事 · 实测极低成本）
+
+1. 登录后台 → 点击「**系统设置**」→ 找到「**绘本 PDF 讲读大模型**」卡片：
+   - **端点（Base URL）**：任意兼容 OpenAI `/chat/completions` 的接口地址（例如小米 MiMo、DeepSeek 或其他多模态平台）。
+   - **模型名称** & **API Key**：填好你使用的模型与 Key（如果端点复用 MiMo，API Key 留空即可自动复用 MiMo Key）。
+   - **使用页面图片理解**：建议开启（绘本一半故事都在画面上），页面图片上限默认 20 页（1~60 可调）。
+   - 点「**保存讲读配置**」→ 点「**测试连接**」确认返回正常。
+2. **实测成本参考**：作者实测接入 **DeepSeek v4.1flash**，在**闲时时段**完整解析一本绘本，费用大约只要 **4 分钱左右**，几乎可以忽略不计。
+3. 回到顶部导航「**TTS 制作**」，在「**绘本 PDF 智能讲读**」里选中夸克扫出来的 PDF，点击「**解析并生成讲读稿**」：
+   - 后端会自动抽取 PDF 文字并用 `pdftoppm` 渲染页面图一起发给大模型（几十页绘本通常 1~3 分钟完成）。
+   - 生成的讲读稿会自动填入下方「**故事文本**」框，你可以直接合成，也可以顺手微调几句语气。
+
+#### 路线 B：0 元白嫖方案（一分钱也不花）
+
+如果你不想配置任何大模型 API，也不想花那 4 分钱：
+
+1. 直接打开 **豆包 App 或网页版**（<https://www.doubao.com>）。
+2. 把夸克扫出来的 **PDF 文件** 发给豆包，并附上下面这段提示词（软件内置同款默认提示词）：
+
+```text
+完整的讲一下这个绘本，讲给孩子听，绘本里好多话没有写是谁说的，要加上xx说：。
 ```
 
-## 配置
+3. 等豆包输出完整故事后，一键复制，粘贴到 ListenBook「**TTS 制作**」页面的「**故事文本**」输入框里即可。
 
-启动类配置通过环境变量提供（示例见 [.env.example](.env.example)），**运行时业务配置**（站点名称/副标题/Logo、MiMo Key、绘本讲读大模型的端点/模型/Key/提示词）在「后台 → 设置」里维护，存进 SQLite 的 `settings` 表，改完立即生效，不需要重启容器。
+### 第 3 步：选择 TTS 引擎合成有声书
+
+在「**TTS 制作**」页面填好 **章节标题** 与 **目标专辑**（支持选已有专辑 / 新建专辑 / 按章节标题自动创建专辑），然后选择下面任意一种 TTS 引擎：
+
+#### 1. 豆包 TTS（逆向直连）—— 🌟 强烈推荐！
+
+- **为什么强烈推荐**：免费，内置 **29 个中文音色**（默认「温柔桃子（升级版）」，还有磁性俊宇、阳光甜妹、邻家女孩/男孩等），**合成出来的声音自带感情、语调起伏和情境感**，讲角色对话时就像真人在绘声绘色地哄娃，孩子接受度极高！
+- **长文本处理**：单次直连合成约 800 字安全上限，ListenBook 会自动按段落与句子智能分段、并发合成并无缝拼接成一整章音频，还支持调节语速（`0.5x ~ 2.0x`）。
+- **如何获取豆包 Cookie**（三选一，有效期约 30 天）：
+  1. **浏览器扫码（最稳，需启用 `browser-login` sidecar）**：点页面上的「**浏览器扫码**」，服务器后台真实 Chromium 打开登录二维码，手机抖音/豆包扫一下自动回写 Cookie，可绕过纯 HTTP 客户端的 `2046` 风控。
+  2. **扫码获取**：直接点「**扫码获取**」用手机扫描二维码（部分网络环境若遇 `2046` 安全验证提示，可改用方式 1 或方式 3）。
+  3. **手动设置**：电脑浏览器打开 <https://www.doubao.com> 登录 → 按 `F12` 打开开发者工具 → Network → 刷新后点击任意请求 → 复制请求头里的完整 `Cookie` 值 → 粘贴进面板保存，点「**验证**」确认显示有效即可。
+
+> 更多协议细节与扫码排障见 [docs/豆包TTS与扫码登录.md](docs/豆包TTS与扫码登录.md)。
+
+#### 2. MiMo TTS 2.5（官方 API / 免费额度）
+
+- **特点**：走官方接口，**免维护 Cookie 过期问题**，单次最长支持 5000 字。
+- **两种模式**：
+  - **MiMo TTS 2.5（预置音色）**：内置 冰糖、茉莉、苏打、白桦 等中英文音色，支持自然语言风格指令（如“用温柔轻柔的声音，语速缓慢”）。
+  - **MiMo TTS 2.5（音色设计）**：直接用自然语言描述你想要的音色（年龄、性别、嗓音质感、语气节奏），定制专属讲故事声线。
+- **使用方式**：TTS 页面自带 MiMo 开放平台入口链接，申请 API Key 后直接粘贴保存并点「验证」即可使用（与「系统设置」共享同一份持久化配置）。
+
+选好引擎与音色后点击「**开始生成语音**」，任务会在后台异步跑，你可以放心离开页面，随时在下方「**历史任务**」里查看分段进度与详细日志。
+
+### 第 4 步：整理书库与个性化站点
+
+- **专辑与章节管理**：进入「**后台管理 → 专辑管理**」可新建专辑、上传封面图、批量上传已有音频文件，还能在「章节管理」里按住左侧手柄拖拽调整章节顺序。
+- **自定义站点品牌**：在「**后台管理 → 系统设置**」里可以修改网站名称、副标题和站点 Logo（支持上传 png/jpg/webp/gif/svg），打造专属的家庭有声书站。
+
+---
+
+## 三大日常使用场景
+
+做好绘本音频之后，我家平时主要通过以下三种方式给孩子听：
+
+### 场景一：手机访问 NAS 直接播放
+
+- 前端采用极简自适应设计（支持浅色/深色模式切换，手机端与桌面端体验一致）。
+- 孩子或者家长用手机打开 NAS 地址（局域网直连或配合反向代理外网访问），支持关键词搜索、点击播放整本专辑。
+- **自动续播**：内置播放器会自动把播放进度持久化到数据库，首页还会展示「**继续收听**」卡片，客厅平板听到一半，卧室手机打开接着听。
+
+### 场景二：导出音频做成点读贴，让孩子自己点读
+
+不想让娃一直盯着手机/平板屏幕？把生成好的绘本做成物理点读贴最省心：
+
+1. 在「**首页**」登录后台管理后进入任意绘本专辑详情页。
+2. 支持 **单章下载**、**批量选择下载**，或直接点击「**下载全部**」把整本有声书一键打包导出为 ZIP 压缩包。
+3. 解压后按编号拷入点读笔音频目录，把点读笔贴纸贴在对应纸质绘本封面上——**孩子自己拿点读笔一戳就能听，护眼又彻底解放家长嗓子**。
+
+### 场景三：接入小智 AI 的 MCP，直接语音唤醒播放
+
+如果你家里也有在玩 **小智 AI**，可以把部署在 NAS 上的 ListenBook 接入小智 AI 的 **MCP 服务**。孩子不用拿手机、也不用找点读笔，直接喊一声：
+
+> “小智，帮我讲一下《xxx》绘本！”
+
+即可通过 MCP 搜索书库并播放对应的绘本音频。
+
+ListenBook 为检索与播放提供了**无需登录鉴权的公开只读接口**，写一个轻量的 MCP Tool 桥接即可快速接入：
+
+| 接口 | 方法 | 用途 |
+|---|---|---|
+| `/api/albums` | `GET` | 获取全部绘本专辑列表（含 `id`、`title`、`description`） |
+| `/api/albums/:id/chapters` | `GET` | 获取指定专辑下的全部章节列表（含 `title`、`file_path`、`duration`） |
+| `/api/search?q=<关键词>` | `GET` | 按绘本名或章节名模糊搜索匹配结果 |
+| `/static/audio/<文件名>` | `GET` | 音频直链（支持 Range 拖拽/流式播放） |
+
+---
+
+## 进阶参考：配置、备份与排障
+
+### 环境变量与运行时配置
+
+启动参数通过环境变量配置（完整模板见 [.env.example](.env.example)）；而站点品牌、MiMo Key、讲读大模型端点/模型/Key/提示词等业务配置统一在「**后台管理 → 系统设置**」修改，保存在 SQLite 的 `settings` 表中，改完立即生效无需重启。
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
-| `ADMIN_PASSWORD` | 建议 | 后台管理密码。未设置时每次启动生成随机密码并打印到日志 |
-| `MIMO_API_KEY` | 否 | MiMo TTS API Key 的**兜底来源**；推荐直接在页面/设置页填写（会存进数据库并可被页面覆盖） |
-| `DOUBAO_COOKIE` | 否 | 豆包网页登录 Cookie；也可在页面扫码/手动粘贴后持久化到 `data/doubao_cookie.txt` |
-| `CORS_ORIGINS` | 否 | 允许的跨域来源，逗号分隔；反向代理部署时建议显式设置 |
-| `BROWSER_QR_URL` | 否 | 浏览器扫码 sidecar 地址，如 `http://browser-login:8099`；设置后才出现「浏览器扫码」入口 |
-| `TTS_MAX_TASKS` | 否 | 同时执行的 TTS 任务数，默认 `2`（1~8）；超出时接口返回 429 让前端等待 |
-| `TRUSTED_PROXIES` | 否 | 受信反代网段（逗号分隔，如 `172.16.0.0/12`）。只有受信来源的 `X-Forwarded-For` 才会被采信，默认 `127.0.0.1/::1/10/8/172.16/12/192.168/16` |
-| `SQL_LOG_LEVEL` | 否 | GORM 日志级别 `info/warn/error/silent`；默认 release 下 `warn`，debug 下 `info` |
-| `DOUBAO_DEBUG` | 否 | 置 `1` 打印豆包 WebSocket 逐帧事件日志（排障用，正常关闭） |
-| `PORT` | 否 | 后端监听端口，默认 `3000` |
-| `GIN_MODE` | 否 | 默认为 `release` |
+| `ADMIN_PASSWORD` | 建议 | 后台管理密码；留空时每次启动会生成随机密码并打印到日志 |
+| `MIMO_API_KEY` | 否 | MiMo TTS API Key 的环境变量兜底；推荐直接在页面里填写 |
+| `DOUBAO_COOKIE` | 否 | 豆包网页登录 Cookie 兜底；页面扫码或粘贴后会持久化到 `data/doubao_cookie.txt` |
+| `CORS_ORIGINS` | 否 | 允许的跨域来源（逗号分隔），配置公网反向代理域名时建议显式填写 |
+| `BROWSER_QR_URL` | 否 | 浏览器扫码 sidecar 地址（如 `http://browser-login:8099`），配置后才显示「浏览器扫码」按钮 |
+| `TTS_MAX_TASKS` | 否 | 同时执行的 TTS 任务并发数，默认 `2`（范围 `1~8`） |
+| `TRUSTED_PROXIES` | 否 | 受信反代网段，默认 `127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16` |
+| `SQL_LOG_LEVEL` | 否 | GORM 日志级别：`info` / `warn` / `error` / `silent` |
+| `DOUBAO_DEBUG` | 否 | 设为 `1` 打印豆包 WebSocket 逐帧日志（排障用，平时保持 `0`） |
+| `PORT` / `GIN_MODE` | 否 | 后端端口（默认 `3000`）与 Gin 运行模式（默认 `release`） |
 
-## TTS 引擎
+### 数据目录与备份
 
-| 引擎 | 说明 | 前置条件 |
-|---|---|---|
-| 豆包 TTS（直连） | WebSocket 直连 `wss://ws-samantha.doubao.com/samantha/audio/tts`，单次约 800 字，自动分段 | 豆包网页登录 Cookie |
-| MiMo TTS 2.5 | 官方 API，支持预置音色与音色设计 | MiMo API Key（TTS 页面或后台设置填写） |
-
-> 本地 TTS 引擎（`/api/tts`）已下线：模型列表里不再出现「本地 TTS」，旧的 `local` 任务会被明确拒绝。
-
-### 绘本 PDF → 讲读稿
-
-TTS 页面新增「绘本 PDF 自动讲读」：上传 PDF 后后端用 poppler 抽取文字（`pdftotext -layout`）并把前 N 页渲染成 JPEG（`pdftoppm`），一起发给后台配置的 OpenAI 兼容 `/chat/completions` 端点，返回的讲读稿直接填进「故事文本」。
-
-- 默认提示词：内置一段「把绘本讲成连贯故事」的中文提示词，可在设置页改写或一键恢复默认（仓库内不含任何个人化内容）
-- 端点 / 模型 / API Key / 提示词 / 是否带页面图片 / 页面图片上限 都在「后台 → 设置」里配置；大模型 Key 留空时自动复用 MiMo Key
-- 运行镜像需带 `poppler-utils`（`backend/Dockerfile` 已安装）；缺失时接口会返回明确提示
-- 扫描版 PDF 没有文字层时，会依赖页面图片理解，生成速度取决于模型视觉能力与页数
-
-### 豆包 Cookie 的三种来源
-
-1. **浏览器扫码登录（推荐）**：启用 `browser-login` sidecar 后，在 TTS 页面点「浏览器扫码」，服务器上的真实 Chromium 会打开豆包登录页并展示二维码，手机确认后 Cookie 自动写入后端
-2. **HTTP 扫码**：点「扫码获取」，由后端直接调用 passport 接口。注意豆包对无浏览器指纹的客户端会返回 `2046 为保证账号安全，暂不支持此操作`，该路径在部分网络环境下不可用
-3. **手动粘贴**：浏览器登录 www.doubao.com 后，F12 → Network → 任意请求 → 复制 `Cookie` 头，粘贴到页面输入框
-
-Cookie 过期特征：直连报 `710012001 登录已过期`。技术细节见 [docs/豆包TTS与扫码登录.md](docs/豆包TTS与扫码登录.md)。
-
-### 浏览器扫码 sidecar（可选）
-
-```bash
-# .env 中指定：
-#   BROWSER_QR_URL=http://browser-login:8099
-# 启动带 sidecar 的完整栈：
-docker compose --profile browser up -d --build
-```
-
-sidecar 基于 `mcr.microsoft.com/playwright` 镜像（自带 Chromium），会话是单实例的，同时只服务一次登录流程。侧车 API 仅对内网开放，不对外暴露端口。
-
-## 项目结构
-
-```
-listenbook/
-├── backend/                 # Go 后端
-│   ├── main.go              # 路由、专辑/章节、TTS 任务编排
-│   ├── settings.go          # 运行时配置（站点品牌/密钥/讲读大模型）与后台设置接口
-│   ├── pdfstory.go           # 绘本 PDF → 讲读稿（poppler + OpenAI 兼容端点）
-│   ├── auth.go              # 登录、HMAC 会话令牌、限流、CORS 鉴权
-│   ├── browserqr.go         # 浏览器扫码 sidecar 代理（可选功能）
-│   ├── doubao/
-│   │   ├── tts.go           # 豆包 TTS 直连（WebSocket）
-│   │   └── qrLogin.go       # 豆包 passport 扫码登录
-│   ├── models/              # GORM 数据模型
-│   └── Dockerfile
-├── frontend/                # Vue 前端
-│   ├── src/views/           # 页面（含 TTSGenerate.vue / Settings.vue）
-│   ├── src/stores/site.js   # 站点品牌（名称/副标题/Logo）响应式状态
-│   ├── src/services/api.js  # API 封装
-│   ├── nginx.conf           # 容器内 Nginx 配置
-│   └── Dockerfile
-├── browser-login/           # 可选：Playwright 扫码登录 sidecar
-│   ├── server.js
-│   └── Dockerfile
-├── docs/                    # 技术文档
-├── data/                    # 运行时数据（默认挂载 ./data，已被 .gitignore 忽略）
-└── docker-compose.yml
-```
-
-## 数据持久化
-
-数据默认保存在 `./data`（容器内 `/app/data`）：
+所有运行时数据默认保存在 `./data`（容器内挂载为 `/app/data`）：
 
 | 路径 | 内容 |
 |---|---|
-| `data/listenbook.db` | SQLite 数据库（专辑、章节、播放进度、TTS 任务） |
-| `data/covers/` | 封面图片 |
+| `data/listenbook.db` | SQLite 数据库（专辑、章节、播放进度、TTS 任务、系统设置） |
+| `data/covers/` | 专辑封面图 |
 | `data/audio/` | 音频文件 |
-| `data/doubao_cookie.txt` | 豆包 Cookie（仅当使用豆包引擎时存在） |
+| `data/branding/` | 自定义站点 Logo |
+| `data/doubao_cookie.txt` | 豆包网页 Cookie（使用豆包引擎时自动生成） |
 
-备份示例：
+一键备份命令：
 
 ```bash
 tar -czf listenbook-data-$(date +%Y%m%d).tar.gz ./data
 ```
 
-## 使用说明
+### 鉴权与安全机制
 
-### 后台管理
+- **会话令牌**：`POST /api/auth` 用管理密码换取 30 天有效的 HMAC 会话令牌（改密码即全量失效），支持 `POST /api/auth/renew` 续期。
+- **防护策略**：同一 IP 1 分钟登录失败 5 次锁定 5 分钟；上传接口校验扩展名白名单 + 文件头魔数 + 大小上限（封面 10MB / 音频 500MB / PDF 60MB）；SQLite 开启 WAL 与 `busy_timeout`。
+- **公网部署建议**：建议在反向代理层开启 HTTPS，并按需限制 `/admin` 来源访问。
 
-1. 打开 <http://localhost:8080/admin>，输入 `ADMIN_PASSWORD`
-2. 「专辑管理」→ 新建专辑（可上传封面）
-3. 进入专辑「章节」→ 上传音频或使用 TTS 生成
-4. 「TTS 制作」→ 选择引擎与音色 → 输入文本 → 生成章节
+### 常见问题（FAQ）
 
-### 播放器
+- **豆包 TTS 报错 `710012001 登录已过期`**：Cookie 约 30 天有效期，过期后在页面重新扫码或粘贴新 Cookie 即可。
+- **豆包「扫码获取」报错 `2046 为保证账号安全，暂不支持此操作`**：纯 HTTP 客户端无浏览器指纹触发风控所致，可改用「浏览器扫码」（需启动 `browser-login` sidecar）或浏览器登录 `www.doubao.com` 后手动粘贴 Cookie。
+- **豆包直连报错 `710020202`**：多为 Cookie 与当前出口 IP 不匹配或 WebSocket 协议参数更新，可在部署网络环境下重新获取 Cookie 或对照 [docs/豆包TTS与扫码登录.md](docs/豆包TTS与扫码登录.md) 排查。
+- **本地开发或更新代码后页面还是旧版本**：Docker 镜像是构建产物快照，需重建镜像并重启，可执行 `./deploy.sh build` 再用 `./deploy.sh verify` 验证磁盘产物、镜像和运行容器三方一致。
+- **容器内代理环境变量干扰出网**：若宿主机给 Docker 注入了指向 `127.0.0.1` 的 `HTTP_PROXY`，会导致容器内连不上外网，请在 compose 中显式清空 `HTTP_PROXY` / `HTTPS_PROXY`。
+- **如何查看服务健康状态**：请求 `GET /health`，正常返回 `status: "ok"` 以及 `database`、`doubao_ready`、`browser_qr` 状态。
 
-首页选专辑 → 点章节播放，进度自动保存，支持跨设备续播。
+### 技术栈与本地开发
 
-### 下载
+| 模块 | 技术栈 |
+|---|---|
+| 前端 | Vue 3、Vite、Vue Router、Tailwind CSS、Axios、Howler.js |
+| 后端 | Go、Gin、GORM + SQLite、gorilla/websocket（豆包直连）、poppler-utils（PDF 解析） |
+| 可选 sidecar | Node.js + Playwright（真实 Chromium 扫码登录） |
 
-专辑详情页可打包下载整本音频（ZIP）。
+```bash
+# 本地启动后端（默认 3000 端口）
+cd backend && go mod download && go run .
 
-## 鉴权与安全
+# 本地启动前端（默认 5173 端口，代理到 3000）
+cd frontend && npm install && npm run dev
+```
 
-### 登录凭证
+<details>
+<summary>点击展开：仓库目录结构</summary>
 
-`POST /api/auth` 用管理密码换取 **HMAC 会话令牌**（`<exp>.<sig>`，默认 30 天有效），前端只在 `localStorage` 里保存该令牌，不再保存管理密码本身。
+```text
+listenbook/
+├── backend/                 # Go 后端（路由、TTS 调度、PDF 讲读、设置中心）
+│   ├── doubao/              # 豆包 TTS WebSocket 直连与扫码登录
+│   ├── models/              # GORM 数据模型
+│   └── Dockerfile
+├── frontend/                # Vue 3 前端与 Nginx 容器配置
+├── browser-login/           # 可选：Playwright 真实浏览器扫码 sidecar
+├── docs/                    # 技术细节文档
+├── deploy.sh                # 一键构建部署与三方版本一致性校验脚本
+├── .env.example             # 环境变量模板
+└── docker-compose.yml
+```
 
-- 令牌签名密钥由 `ADMIN_PASSWORD` 派生：改密码 = 所有旧令牌立即失效
-- `POST /api/auth/renew`（需带令牌）可在到期前换发新令牌
-- 兼容旧调用方（browser-login sidecar、curl 脚本）：仍接受把管理密码直接当 Bearer Token，比较使用常量时间算法
-
-### 其他防护
-
-- 登录限流：同一 IP 1 分钟内失败 5 次锁定 5 分钟，返回 `Retry-After`
-- `X-Forwarded-For` 仅在 `TRUSTED_PROXIES` 网段内被采信，避免伪造来源绕过限流
-- 上传校验：扩展名白名单 + 文件头魔数 + 大小上限（封面 10MB / 音频 500MB）
-- 搜索关键词做 LIKE 通配符转义并限制返回条数
-- SQLite 使用 WAL + busy_timeout；章节/进度删除在事务内完成，避免孤儿数据
-- 数据库/音频/Cookie 等运行时数据默认不纳入版本控制（见 `.gitignore`）
-- MiMo API Key 只从环境变量读取，不会写入日志
-- 建议在反向代理层启用 HTTPS，并限制 `/admin` 的来源 IP
-
-## 常见问题
-
-**部署后页面还是旧版本**：`listenbook-frontend/backend:latest` 是构建结果的快照，磁盘产物更新后必须重建镜像，只 `docker compose restart` 或面板里“重新部署”会继续用旧镜像。用 `./deploy.sh build` 重新编译并重建，再用 `./deploy.sh verify` 做三方比对（磁盘产物 / 镜像 / 运行容器）。
-
-**前端 403 Forbidden**：镜像构建时 `COPY dist` 后权限不足，Dockerfile 中已包含 `chmod -R a+rX /usr/share/nginx/html`。
-
-**豆包直连报 710020202 / 710012001**：前者多为 WebSocket 参数与豆包当前协议不一致，后者是 Cookie 过期，重新扫码即可。
-
-**容器内代理变量干扰出网**：若宿主机 Docker daemon 注入了 `HTTP_PROXY`，容器内 `127.0.0.1` 代理不可达，可在 compose 中显式把 `HTTP_PROXY/HTTPS_PROXY` 置空。
-
-**如何确认服务健康**：`GET /health` 返回 `{status, database, doubao_ready, browser_qr}`，数据库不可用时 `status` 变为 `degraded`。
+</details>
 
 ## License
 
