@@ -1,128 +1,149 @@
 <template>
   <Layout>
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div class="flex flex-wrap items-center justify-between gap-3 mb-8">
-        <div class="flex items-center gap-4">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+      <!-- 页面头部 -->
+      <div class="flex flex-wrap items-center justify-between gap-4 mb-6 sm:mb-8">
+        <div class="flex items-center gap-3 min-w-0 flex-1">
           <button
             @click="$router.back()"
-            class="p-2 text-muted hover:text-strong transition-colors"
+            class="w-9 h-9 rounded-full bg-surface border border-edge/50 flex items-center justify-center text-muted hover:text-strong transition-colors shrink-0"
+            aria-label="返回"
           >
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
             </svg>
           </button>
-          <div>
-            <h1 class="text-3xl font-bold text-strong mb-2">{{ album?.title }}</h1>
-            <p class="text-muted">管理章节</p>
+          <div class="min-w-0">
+            <h1 class="text-xl sm:text-3xl font-semibold tracking-[-0.025em] text-strong truncate">
+              {{ album?.title || '章节管理' }}
+            </h1>
+            <p class="text-xs sm:text-sm text-muted mt-0.5 tabular-nums">章节管理 · 共 {{ chapters.length }} 个章节</p>
           </div>
         </div>
-        <div class="flex gap-3">
-          <button
-            @click="showBatchModal = true"
-            class="px-6 py-3 bg-gradient-to-r from-green-500 to-teal-600 text-strong font-medium rounded-xl hover:opacity-90 transition-opacity"
-          >
+
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button @click="showBatchModal = true" class="apple-btn-secondary">
             批量上传
           </button>
-          <button
-            @click="showAddModal = true"
-            class="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl hover:opacity-90 transition-opacity"
-          >
+          <button @click="showAddModal = true" class="apple-btn-primary">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+            </svg>
             添加章节
           </button>
         </div>
       </div>
 
-      <div v-if="loading" class="flex items-center justify-center py-20">
-        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-pink-500"></div>
+      <!-- 加载状态 -->
+      <div v-if="loading" class="apple-card divide-y divide-edge/40">
+        <div v-for="n in 5" :key="n" class="h-16 px-5 py-4 animate-pulse bg-surface"></div>
       </div>
 
-      <div v-else-if="chapters.length === 0" class="text-center py-20 bg-surface rounded-2xl border border-edge">
-        <svg class="w-16 h-16 text-muted mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
-        </svg>
-        <h3 class="text-xl font-medium text-muted mb-2">暂无章节</h3>
-        <p class="text-muted mb-6">添加您的第一个章节</p>
-        <button
-          @click="showBatchModal = true"
-          class="px-6 py-3 bg-gradient-to-r from-green-500 to-teal-600 text-strong font-medium rounded-xl mr-3"
-        >
-          批量上传
-        </button>
-        <button
-          @click="showAddModal = true"
-          class="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl"
-        >
-          添加章节
-        </button>
+      <!-- 空状态 -->
+      <div v-else-if="chapters.length === 0" class="apple-card py-16 px-4 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-surface2 flex items-center justify-center mx-auto mb-4 text-muted">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
+          </svg>
+        </div>
+        <h3 class="text-lg font-semibold text-strong mb-1.5">暂无章节</h3>
+        <p class="text-sm text-muted mb-6">添加单个章节或批量上传音频文件</p>
+        <div class="flex flex-wrap items-center justify-center gap-3">
+          <button @click="showBatchModal = true" class="apple-btn-secondary">批量上传</button>
+          <button @click="showAddModal = true" class="apple-btn-primary">添加章节</button>
+        </div>
       </div>
 
-      <div v-else class="space-y-2 sm:space-y-3">
-        <div
-          v-for="(chapter, index) in chapters"
-          :key="chapter.id"
-          :ref="el => { if (el) rowEls[index] = el }"
-          class="bg-surface rounded-xl p-3 sm:p-4 border border-edge transition-colors"
-          :class="{
-            'opacity-40': dragInfo && dragInfo.index === index,
-            'ring-2 ring-pink-500/60': dragInfo && dragInfo.targetIndex === index && dragInfo.index !== index
-          }"
-        >
-          <div class="flex items-center gap-2 sm:gap-3">
+      <!-- 章节排序列表 -->
+      <div v-else class="space-y-3">
+        <div class="apple-card overflow-hidden divide-y divide-edge/40">
+          <div
+            v-for="(chapter, index) in chapters"
+            :key="chapter.id"
+            :ref="el => { if (el) rowEls[index] = el }"
+            class="flex items-center gap-2.5 sm:gap-4 px-3.5 sm:px-5 py-3.5 transition-colors bg-surface"
+            :class="{
+              'opacity-45 bg-surface2/60': dragInfo && dragInfo.index === index,
+              'ring-2 ring-inset ring-accent/70 bg-accent/[0.05]': dragInfo && dragInfo.targetIndex === index && dragInfo.index !== index
+            }"
+          >
             <div
-              class="drag-handle flex items-center gap-1.5 sm:gap-3 cursor-grab active:cursor-grabbing select-none touch-none"
+              class="drag-handle flex items-center gap-2 sm:gap-3 cursor-grab active:cursor-grabbing select-none touch-none shrink-0 py-1"
               title="按住手柄拖动排序"
               @pointerdown="startDrag(index, $event)"
             >
-              <svg class="w-5 h-5 text-muted shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8h16M4 16h16"/>
+              <svg class="w-4 h-4 text-muted shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 9h16M4 15h16"/>
               </svg>
-              <span class="w-7 h-7 sm:w-8 sm:h-8 bg-surface2 rounded-lg flex items-center justify-center text-muted font-medium text-xs sm:text-sm shrink-0">
+              <span class="w-7 h-7 bg-surface2 rounded-lg flex items-center justify-center text-muted font-semibold text-xs tabular-nums shrink-0">
                 {{ index + 1 }}
               </span>
             </div>
+
             <div class="flex-1 min-w-0">
-              <h4 class="text-strong font-medium break-all line-clamp-2 leading-snug" :title="chapter.title">{{ chapter.title }}</h4>
-              <p class="text-muted text-xs mt-0.5">{{ chapter.file_path || chapter.filePath ? '✓ 音频已上传' : '⚠ 未上传音频' }}</p>
+              <h4 class="text-strong text-sm sm:text-[15px] font-medium break-words line-clamp-2 leading-snug" :title="chapter.title">
+                {{ chapter.title }}
+              </h4>
+              <p class="text-[11px] mt-0.5" :class="(chapter.file_path || chapter.filePath) ? 'text-muted' : 'text-warning font-medium'">
+                {{ (chapter.file_path || chapter.filePath) ? '音频已就绪' : '未上传音频' }}
+              </p>
             </div>
-            <div class="flex flex-col sm:flex-row items-end sm:items-center gap-1.5 sm:gap-2 shrink-0">
+
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 @click="editChapter(chapter)"
-                class="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-surface2 text-strong rounded-lg hover:bg-edge transition-colors text-xs sm:text-sm"
+                class="apple-btn-secondary !px-3 !py-1.5 !text-xs"
               >
                 编辑
               </button>
               <button
                 @click="deleteChapter(chapter.id)"
-                class="px-2.5 py-1.5 sm:px-3 sm:py-2 bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30 transition-colors text-xs sm:text-sm"
+                class="apple-btn-danger !px-3 !py-1.5 !text-xs"
               >
                 删除
               </button>
             </div>
           </div>
         </div>
-        <p class="text-muted text-xs text-center">💡 按住左侧手柄上下拖动可调整顺序，保存后自动生效</p>
+        <p class="text-muted text-xs text-center pt-1">按住左侧手柄上下拖动可调整章节顺序，松开后自动保存</p>
       </div>
     </div>
 
-    <div v-if="showAddModal || showEditModal" class="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div class="bg-surface rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
-        <div class="p-6 border-b border-edge">
-          <h2 class="text-2xl font-bold text-strong">{{ showAddModal ? '添加章节' : '编辑章节' }}</h2>
+    <!-- 添加 / 编辑章节弹窗 -->
+    <div
+      v-if="showAddModal || showEditModal"
+      class="fixed inset-0 bg-black/45 backdrop-blur-md flex items-center justify-center z-50 p-4"
+    >
+      <div class="apple-card w-full max-w-lg max-h-[90dvh] overflow-y-auto">
+        <div class="px-5 sm:px-6 py-4 border-b border-edge/45 flex items-center justify-between gap-3">
+          <h2 class="text-lg font-semibold text-strong">{{ showAddModal ? '添加章节' : '编辑章节' }}</h2>
+          <button
+            type="button"
+            @click="closeModal"
+            class="w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-strong hover:bg-nav-hover transition-colors"
+            aria-label="关闭"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
         </div>
-        <form @submit.prevent="handleSubmit" class="p-6 space-y-6">
+
+        <form @submit.prevent="handleSubmit" class="p-5 sm:p-6 space-y-5">
           <div>
-            <label class="block text-sm font-medium text-strong2 mb-2">章节标题 *</label>
+            <label class="block text-xs font-medium text-strong2 mb-1.5">章节标题 *</label>
             <input
               v-model="form.title"
               type="text"
               required
-              class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500"
+              class="apple-input"
               placeholder="请输入章节标题"
             />
           </div>
+
           <div>
-            <label class="block text-sm font-medium text-strong2 mb-2">音频文件 *</label>
-            <div class="border-2 border-dashed border-edge rounded-xl p-6 text-center">
+            <label class="block text-xs font-medium text-strong2 mb-2">音频文件 *</label>
+            <div class="border border-dashed border-edge rounded-[16px] bg-surface2/45 p-6 text-center">
               <input
                 ref="audioInput"
                 type="file"
@@ -130,63 +151,76 @@
                 @change="handleAudioChange"
                 class="hidden"
               />
-              <div v-if="form.audioFile || (editingChapter && (editingChapter.file_path || editingChapter.filePath))" class="space-y-2">
-                <svg class="w-12 h-12 text-pink-400 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                </svg>
-                <p class="text-strong">{{ form.audioFile?.name || '已上传' }}</p>
+              <div
+                v-if="form.audioFile || (editingChapter && (editingChapter.file_path || editingChapter.filePath))"
+                class="space-y-2"
+              >
+                <div class="w-10 h-10 rounded-full bg-success/15 text-success flex items-center justify-center mx-auto">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                  </svg>
+                </div>
+                <p class="text-sm font-medium text-strong truncate px-2">{{ form.audioFile?.name || '已有音频文件' }}</p>
                 <button
                   type="button"
                   @click="audioInput.click()"
-                  class="text-pink-400 hover:text-pink-300 text-sm"
+                  class="text-accent hover:opacity-80 text-xs font-medium"
                 >
-                  更换文件
+                  更换音频文件
                 </button>
               </div>
-              <div v-else @click="audioInput.click()" class="cursor-pointer">
-                <svg class="w-12 h-12 text-muted mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+              <div v-else @click="audioInput.click()" class="cursor-pointer py-2">
+                <svg class="w-10 h-10 text-muted mx-auto mb-2.5 opacity-70" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
                 </svg>
-                <p class="text-muted mb-1">点击上传音频文件</p>
-                <p class="text-muted text-sm">支持 MP3、M4A、WAV、FLAC、OGG 等格式</p>
+                <p class="text-sm font-medium text-strong">点击选择音频文件</p>
+                <p class="text-muted text-xs mt-1">支持 MP3、M4A、WAV、FLAC、OGG 等格式</p>
               </div>
             </div>
           </div>
-          <div class="flex items-center justify-end gap-4 pt-4 border-t border-edge">
-            <button
-              type="button"
-              @click="closeModal"
-              class="px-6 py-3 bg-surface2 text-strong rounded-xl hover:bg-surface2 transition-colors"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              :disabled="submitting"
-              class="px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50"
-            >
-              {{ submitting ? '提交中...' : '保存' }}
+
+          <div class="flex items-center justify-end gap-2.5 pt-4 border-t border-edge/45">
+            <button type="button" @click="closeModal" class="apple-btn-secondary">取消</button>
+            <button type="submit" :disabled="submitting" class="apple-btn-primary">
+              {{ submitting ? '保存中…' : '保存' }}
             </button>
           </div>
         </form>
       </div>
     </div>
 
-    <div v-if="showBatchModal" class="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
-      <div class="bg-surface rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div class="p-6 border-b border-edge">
-          <h2 class="text-2xl font-bold text-strong">批量上传章节</h2>
-          <p class="text-muted text-sm mt-1">选择或拖拽多个音频文件，章节名默认为文件名</p>
+    <!-- 批量上传弹窗 -->
+    <div
+      v-if="showBatchModal"
+      class="fixed inset-0 bg-black/45 backdrop-blur-md flex items-center justify-center z-50 p-4"
+    >
+      <div class="apple-card w-full max-w-2xl max-h-[90dvh] overflow-y-auto">
+        <div class="px-5 sm:px-6 py-4 border-b border-edge/45 flex items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-semibold text-strong">批量上传章节</h2>
+            <p class="text-xs text-muted mt-0.5">选择或拖拽多个音频文件，默认使用文件名作为章节标题</p>
+          </div>
+          <button
+            type="button"
+            @click="closeBatchModal"
+            class="w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-strong hover:bg-nav-hover transition-colors shrink-0"
+            aria-label="关闭"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
         </div>
-        <div class="p-6">
+
+        <div class="p-5 sm:p-6">
           <div
             @dragover.prevent="dragover = true"
             @dragleave.prevent="dragover = false"
             @drop.prevent="handleDrop"
             @click="batchInput.click()"
             :class="[
-              'border-2 border-dashed rounded-xl p-12 text-center cursor-pointer transition-colors',
-              dragover ? 'border-pink-500 bg-pink-500/10' : 'border-edge hover:border-edge'
+              'border border-dashed rounded-[16px] p-8 sm:p-10 text-center cursor-pointer transition-colors',
+              dragover ? 'border-accent bg-accent/10' : 'border-edge bg-surface2/45 hover:bg-surface2/80'
             ]"
           >
             <input
@@ -197,31 +231,34 @@
               @change="handleBatchSelect"
               class="hidden"
             />
-            <svg class="w-16 h-16 text-muted mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+            <svg class="w-11 h-11 text-muted mx-auto mb-3 opacity-75" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
             </svg>
-            <p class="text-strong2 mb-2 text-lg">点击或拖拽音频文件到此处</p>
-            <p class="text-muted text-sm">支持多选，支持 MP3、M4A、WAV、FLAC、OGG 等格式</p>
+            <p class="text-strong font-medium text-sm sm:text-base">点击或拖拽多个音频文件到此处</p>
+            <p class="text-muted text-xs mt-1">支持多选，兼容 MP3、M4A、WAV、FLAC、OGG 等格式</p>
           </div>
 
-          <div v-if="batchFiles.length > 0" class="mt-6">
-            <h3 class="text-strong font-medium mb-3">已选择 {{ batchFiles.length }} 个文件：</h3>
-            <div class="max-h-48 overflow-y-auto space-y-2">
+          <div v-if="batchFiles.length > 0" class="mt-5">
+            <h3 class="text-strong text-xs font-semibold uppercase tracking-wider mb-2.5">
+              已选择 {{ batchFiles.length }} 个文件
+            </h3>
+            <div class="max-h-48 overflow-y-auto rounded-[14px] border border-edge/45 divide-y divide-edge/40">
               <div
                 v-for="(file, index) in batchFiles"
                 :key="index"
-                class="flex items-center gap-3 bg-surface2 rounded-lg p-3"
+                class="flex items-center gap-3 bg-surface px-3.5 py-2.5"
               >
-                <svg class="w-5 h-5 text-pink-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
+                <svg class="w-4 h-4 text-accent shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3"/>
                 </svg>
-                <span class="text-strong2 flex-1 truncate">{{ file.name }}</span>
+                <span class="text-strong2 text-sm flex-1 min-w-0 truncate">{{ file.name }}</span>
                 <button
                   @click.stop="removeFile(index)"
-                  class="text-muted hover:text-red-400 transition-colors"
+                  class="w-7 h-7 rounded-full flex items-center justify-center text-muted hover:text-danger hover:bg-danger/10 transition-colors shrink-0"
+                  aria-label="移除文件"
                 >
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
                   </svg>
                 </button>
               </div>
@@ -229,32 +266,26 @@
           </div>
 
           <div v-if="uploadProgress" class="mt-4">
-            <div class="flex items-center justify-between text-sm text-muted mb-2">
-              <span>上传中...</span>
+            <div class="flex items-center justify-between text-xs text-muted mb-1.5 tabular-nums">
+              <span>正在上传…</span>
               <span>{{ uploadProgress }}</span>
             </div>
-            <div class="w-full bg-surface2 rounded-full h-2">
+            <div class="w-full bg-surface2 rounded-full h-1.5 overflow-hidden">
               <div
-                class="bg-gradient-to-r from-pink-500 to-purple-600 h-2 rounded-full transition-all"
+                class="bg-accent h-1.5 rounded-full transition-all"
                 :style="{ width: uploadProgress }"
               ></div>
             </div>
           </div>
 
-          <div class="flex items-center justify-end gap-4 mt-6 pt-6 border-t border-edge">
-            <button
-              type="button"
-              @click="closeBatchModal"
-              class="px-6 py-3 bg-surface2 text-strong rounded-xl hover:bg-surface2 transition-colors"
-            >
-              取消
-            </button>
+          <div class="flex items-center justify-end gap-2.5 mt-6 pt-4 border-t border-edge/45">
+            <button type="button" @click="closeBatchModal" class="apple-btn-secondary">取消</button>
             <button
               @click="handleBatchUpload"
               :disabled="batchFiles.length === 0 || uploading"
-              class="px-6 py-3 bg-gradient-to-r from-green-500 to-teal-600 text-strong font-medium rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50"
+              class="apple-btn-primary"
             >
-              {{ uploading ? '上传中...' : `上传 ${batchFiles.length} 个文件` }}
+              {{ uploading ? '上传中…' : `上传 ${batchFiles.length} 个文件` }}
             </button>
           </div>
         </div>
@@ -265,12 +296,11 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import Layout from '../components/Layout.vue'
 import api from '../services/api'
 
 const route = useRoute()
-const router = useRouter()
 const album = ref(null)
 const chapters = ref([])
 const loading = ref(true)
@@ -293,11 +323,10 @@ const startDrag = (index, e) => {
   if (dragInfo.value) return
   const row = rowEls.value[index]
   if (!row) return
-  // 行距 = 相邻两行顶部的距离（包含列表间距），拖拽定位更准确
   const nextRow = rowEls.value[index + 1]
   const rowHeight = nextRow
     ? nextRow.offsetTop - row.offsetTop
-    : row.offsetHeight + 12
+    : row.offsetHeight
   dragInfo.value = {
     index,
     startY: e.clientY,
@@ -340,7 +369,6 @@ const form = ref({
 const loadData = async () => {
   loading.value = true
   try {
-    // getAlbum 已内联返回排好序的 chapters，省掉一次章节接口请求
     const albumRes = await api.getAlbum(route.params.id)
     album.value = albumRes.data
     chapters.value = albumRes.data.chapters || []
@@ -352,8 +380,6 @@ const loadData = async () => {
     loading.value = false
   }
 }
-
-// ↑↓ 按钮已移除（排序通过拖拽手柄完成）
 
 const saveOrder = async () => {
   try {
@@ -469,7 +495,6 @@ const handleBatchUpload = async () => {
   uploadProgress.value = '0%'
 
   try {
-    // 一次 multipart 请求上传全部文件（后端 batch 接口），文件名为章节标题
     const formData = new FormData()
     batchFiles.value.forEach(file => formData.append('audio', file))
 

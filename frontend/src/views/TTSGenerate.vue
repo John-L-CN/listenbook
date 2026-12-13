@@ -1,50 +1,53 @@
 <template>
   <Layout>
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div class="flex items-center gap-4 mb-8">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10">
+      <!-- 页面头部 -->
+      <div class="flex items-center gap-3 mb-6 sm:mb-8">
         <button
           @click="$router.back()"
-          class="p-2 text-muted hover:text-strong transition-colors"
+          class="w-9 h-9 rounded-full bg-surface border border-edge/50 flex items-center justify-center text-muted hover:text-strong transition-colors shrink-0"
+          aria-label="返回"
         >
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
           </svg>
         </button>
-        <div>
-          <h1 class="text-3xl font-bold text-strong mb-2">TTS 有声书制作</h1>
-          <p class="text-muted">输入文本或上传绘本 PDF，自动生成语音并发布到专辑</p>
+        <div class="min-w-0">
+          <h1 class="text-2xl sm:text-3xl font-semibold tracking-[-0.025em] text-strong">TTS 有声书制作</h1>
+          <p class="text-xs sm:text-sm text-muted mt-0.5">输入文本或上传绘本 PDF，自动合成高质量语音并发布到专辑</p>
         </div>
       </div>
 
-      <div v-if="!activeTaskId" class="bg-surface rounded-2xl border border-edge p-6 space-y-6">
-        <div>
-          <label class="block text-sm font-medium text-strong2 mb-2">章节标题 *</label>
-          <input
-            v-model="form.title"
-            type="text"
-            required
-            class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500"
-            placeholder="请输入章节标题"
-          />
-        </div>
+      <!-- 主制作表单 -->
+      <div v-if="!activeTaskId" class="apple-card p-5 sm:p-7 space-y-6">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+          <div>
+            <label class="block text-xs font-medium text-strong2 mb-1.5">章节标题 *</label>
+            <input
+              v-model="form.title"
+              type="text"
+              required
+              class="apple-input"
+              placeholder="请输入章节标题"
+            />
+          </div>
 
-        <div>
-          <label class="block text-sm font-medium text-strong2 mb-2">选择专辑 *</label>
-          <div class="space-y-3">
-            <div class="flex gap-3">
+          <div>
+            <label class="block text-xs font-medium text-strong2 mb-1.5">目标专辑 *</label>
+            <div class="flex flex-col sm:flex-row gap-2.5">
               <select
                 v-model="form.albumMode"
-                class="px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong focus:outline-none focus:border-pink-500"
+                class="apple-input sm:w-40 shrink-0"
               >
                 <option value="existing">已有专辑</option>
                 <option value="new">新建专辑</option>
-                <option value="auto">自动创建（标题同名）</option>
+                <option value="auto">自动创建</option>
               </select>
-              <div class="flex-1">
+              <div class="flex-1 min-w-0">
                 <select
                   v-if="form.albumMode === 'existing'"
                   v-model="form.albumId"
-                  class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong focus:outline-none focus:border-pink-500"
+                  class="apple-input"
                 >
                   <option value="">请选择专辑</option>
                   <option v-for="album in albums" :key="album.id" :value="album.id">
@@ -55,435 +58,469 @@
                   v-else-if="form.albumMode === 'new'"
                   v-model="form.newAlbumName"
                   type="text"
-                  class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500"
+                  class="apple-input"
                   placeholder="新专辑名称"
                 />
                 <div
                   v-else
-                  class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-muted"
+                  class="apple-input text-muted truncate"
                 >
-                  将以章节标题自动创建专辑
+                  以章节标题自动创建专辑
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 绘本 PDF 自动讲读：省掉手打文字 -->
-        <div class="bg-surface2 rounded-xl border border-edge p-4 space-y-3">
-          <div class="flex items-start justify-between gap-4">
-            <div>
-              <label class="block text-sm font-medium text-strong2">绘本 PDF 自动讲读</label>
-              <p class="text-muted text-xs mt-1">
-                上传绘本 PDF，大模型会读图读字生成完整讲读稿，结果直接填入下方「故事文本」。提示词、端点与模型在
-                <router-link to="/admin/settings" class="text-blue-400 hover:text-blue-300 underline">后台设置</router-link>
-                里配置。
-              </p>
-            </div>
+        <!-- 绘本 PDF 自动讲读 -->
+        <div class="bg-surface2/65 rounded-[16px] border border-edge/45 p-4 sm:p-5 space-y-3">
+          <div>
+            <label class="block text-sm font-semibold text-strong">绘本 PDF 智能讲读</label>
+            <p class="text-muted text-xs mt-1 leading-relaxed">
+              上传绘本 PDF，大模型将读图读字并生成讲读稿填入下方「故事文本」。模型与提示词可在
+              <router-link to="/admin/settings" class="text-accent hover:opacity-80 underline underline-offset-2">系统设置</router-link>
+              中配置。
+            </p>
           </div>
+
           <div class="flex flex-col sm:flex-row sm:items-center gap-3">
             <input
               type="file"
               accept="application/pdf,.pdf"
               @change="onPDFPick"
-              class="block w-full sm:flex-1 text-sm text-muted file:mr-3 file:px-4 file:py-2 file:rounded-xl file:border-0 file:bg-surface file:text-strong file:text-sm hover:file:bg-surface2"
+              class="block w-full sm:flex-1 min-w-0 text-xs sm:text-sm text-muted file:mr-3 file:px-4 file:py-2 file:rounded-full file:border-0 file:bg-surface file:text-strong file:text-xs file:font-medium file:shadow-sm hover:file:bg-surface3/60 file:cursor-pointer"
             />
             <button
               @click="parsePDF"
               :disabled="!pdfFile || pdfLoading"
-              class="px-5 py-2.5 bg-gradient-to-r from-emerald-500 to-teal-600 text-strong font-medium rounded-xl hover:opacity-90 disabled:opacity-50 shrink-0"
+              class="apple-btn-primary shrink-0"
             >
-              {{ pdfLoading ? '生成中...' : '解析并生成讲读稿' }}
+              {{ pdfLoading ? '生成中…' : '解析并生成讲读稿' }}
             </button>
           </div>
+
           <div v-if="pdfFile" class="text-xs text-muted truncate">
             已选择：{{ pdfFile.name }}（{{ (pdfFile.size / 1024 / 1024).toFixed(1) }} MB）
           </div>
+
           <div v-if="pdfLoading" class="space-y-1.5">
-            <div class="w-full bg-surface rounded-full h-2">
-              <div class="bg-gradient-to-r from-emerald-500 to-teal-600 h-2 rounded-full transition-all duration-300" :style="{ width: pdfProgress + '%' }"></div>
+            <div class="w-full bg-surface rounded-full h-1.5 overflow-hidden">
+              <div class="bg-accent h-1.5 rounded-full transition-all duration-300" :style="{ width: pdfProgress + '%' }"></div>
             </div>
-            <p class="text-xs text-muted">正在解析 PDF 并调用大模型，几十页绘本通常需要 1~3 分钟，请不要关闭页面…</p>
+            <p class="text-xs text-muted">正在解析 PDF 并调用大模型，几十页绘本通常需要 1~3 分钟，请勿关闭页面…</p>
           </div>
-          <div v-if="pdfResult" class="text-xs text-green-400 leading-relaxed">
+
+          <div v-if="pdfResult" class="text-xs text-success leading-relaxed">
             已生成讲读稿：{{ pdfResult.model }} · PDF {{ pdfResult.pdf_pages || '?' }} 页 ·
             提取文字 {{ pdfResult.source_chars }} 字 · 页面图片 {{ pdfResult.images_used }} 张
-            <span v-if="pdfResult.truncated" class="text-yellow-400">（文字超长已截断）</span>
-            <span class="block text-muted mt-0.5">已填入下方故事文本，可以再手动润色。</span>
+            <span v-if="pdfResult.truncated" class="text-warning">（文字超长已截断）</span>
+            <span class="block text-muted mt-0.5">已填入下方故事文本，可继续手动润色。</span>
           </div>
-          <div v-if="pdfError" class="text-xs text-red-400 break-all">{{ pdfError }}</div>
+
+          <div v-if="pdfError" class="text-xs text-danger break-all">{{ pdfError }}</div>
         </div>
 
+        <!-- 故事文本 -->
         <div>
-          <label class="block text-sm font-medium text-strong2 mb-2">故事文本 *</label>
+          <label class="block text-xs font-medium text-strong2 mb-1.5">故事文本 *</label>
           <textarea
             v-model="form.text"
-            rows="12"
-            class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500 resize-none"
-            placeholder="请输入要转换为语音的文本内容..."
+            rows="11"
+            class="apple-input resize-y text-sm sm:text-[15px] leading-relaxed"
+            placeholder="请输入要转换为语音的故事内容…"
           ></textarea>
-          <div class="flex justify-between mt-2">
-            <span class="text-muted text-sm">{{ form.text.length }} 字符</span>
-            <span v-if="form.text.length > 0" class="text-muted text-sm">
-              预计分段: {{ estimatedChunks }} 段
-              <span v-if="currentModel && !currentModel.needs_segmentation && form.text.length <= (currentModel.max_text_length || 5000)" class="text-green-400 ml-1">（支持长文本，无需分段）</span>
+          <div class="flex flex-wrap justify-between gap-2 mt-2 text-xs text-muted tabular-nums">
+            <span>{{ form.text.length }} 字符</span>
+            <span v-if="form.text.length > 0">
+              预计分段：{{ estimatedChunks }} 段
+              <span
+                v-if="currentModel && !currentModel.needs_segmentation && form.text.length <= (currentModel.max_text_length || 5000)"
+                class="text-success font-medium ml-1"
+              >
+                （支持长文本，无需分段）
+              </span>
             </span>
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <!-- 语音引擎参数 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
           <div>
-            <label class="block text-sm font-medium text-strong2 mb-2">TTS 模型</label>
+            <label class="block text-xs font-medium text-strong2 mb-1.5">TTS 模型</label>
             <select
               v-model="form.model"
               @change="onModelChange"
-              class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong focus:outline-none focus:border-pink-500"
+              class="apple-input"
             >
               <option v-for="m in ttsModels" :key="m.id" :value="m.id">{{ m.name }}</option>
             </select>
           </div>
+
           <div v-if="currentVoices.length > 0">
-            <label class="block text-sm font-medium text-strong2 mb-2">语音</label>
-            <select
-              v-model="form.voice"
-              class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong focus:outline-none focus:border-pink-500"
-            >
+            <label class="block text-xs font-medium text-strong2 mb-1.5">发音音色</label>
+            <select v-model="form.voice" class="apple-input">
               <option v-for="v in currentVoices" :key="v.id" :value="v.id">{{ v.name }}</option>
             </select>
           </div>
-          <div v-if="currentModel && currentModel.supports_speed">
-            <label class="block text-sm font-medium text-strong2 mb-2">语速</label>
-            <div class="flex items-center gap-4">
-              <input
-                v-model.number="form.speed"
-                type="range"
-                min="0.5"
-                max="2.0"
-                step="0.1"
-                class="flex-1 accent-pink-500"
-              />
-              <span class="text-strong font-medium w-10 text-center">{{ form.speed }}</span>
+
+          <div v-if="currentModel && currentModel.supports_speed" class="sm:col-span-2">
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="block text-xs font-medium text-strong2">朗读语速</label>
+              <span class="text-xs font-semibold text-strong tabular-nums">{{ form.speed }}x</span>
             </div>
+            <input
+              v-model.number="form.speed"
+              type="range"
+              min="0.5"
+              max="2.0"
+              step="0.1"
+              class="apple-slider w-full"
+            />
           </div>
         </div>
 
-        <div v-if="isMimoModel" class="bg-surface2 rounded-xl border border-edge p-4 space-y-3">
-          <div class="flex items-center justify-between flex-wrap gap-2">
-            <label class="block text-sm font-medium text-strong2">MiMo API Key</label>
-            <div class="flex items-center gap-2 text-xs">
-              <span :class="mimoStatus.api_key_set ? 'text-green-400' : 'text-red-400'">
+        <!-- MiMo API Key 面板 -->
+        <div v-if="isMimoModel" class="bg-surface2/65 rounded-[16px] border border-edge/45 p-4 sm:p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="text-sm font-semibold text-strong">MiMo API Key</label>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="inline-flex items-center gap-1.5 font-medium" :class="mimoStatus.api_key_set ? 'text-success' : 'text-danger'">
+                <span class="w-1.5 h-1.5 rounded-full" :class="mimoStatus.api_key_set ? 'bg-success' : 'bg-danger'"></span>
                 {{ mimoStatus.api_key_set ? '已配置' : '未配置' }}
               </span>
-              <span v-if="mimoStatus.api_key_set" class="text-muted font-mono">{{ mimoStatus.api_key_preview }}</span>
+              <span v-if="mimoStatus.api_key_set" class="text-muted font-mono break-all">{{ mimoStatus.api_key_preview }}</span>
               <button
                 @click="testMimoKey"
                 :disabled="testingMimo || !mimoStatus.api_key_set"
-                class="text-blue-400 hover:text-blue-300 disabled:opacity-50"
+                class="text-accent hover:opacity-80 font-medium disabled:opacity-45"
               >
-                {{ testingMimo ? '验证中...' : '验证' }}
+                {{ testingMimo ? '验证中…' : '验证' }}
               </button>
             </div>
           </div>
-          <div class="flex flex-col sm:flex-row gap-2">
+
+          <div class="flex flex-col sm:flex-row gap-2.5">
             <input
               v-model="mimoKeyInput"
               type="password"
               autocomplete="off"
-              class="flex-1 px-3 py-2 bg-surface2 border border-edge rounded-lg text-strong text-sm font-mono placeholder-muted focus:outline-none focus:border-pink-500"
+              class="apple-input font-mono text-sm flex-1 min-w-0"
               :placeholder="mimoStatus.api_key_set ? '输入新 Key 可覆盖' : '粘贴 API Key（sk-... 或 tp-...）'"
             />
             <button
               @click="saveMimoKey"
               :disabled="!mimoKeyInput.trim() || mimoSaving"
-              class="px-4 py-2 bg-pink-600 text-strong text-sm rounded-lg hover:bg-pink-500 disabled:opacity-50 shrink-0"
+              class="apple-btn-primary shrink-0"
             >
-              {{ mimoSaving ? '保存中...' : '保存 Key' }}
+              {{ mimoSaving ? '保存中…' : '保存 Key' }}
             </button>
           </div>
-          <p class="text-xs text-muted">
+
+          <p class="text-xs text-muted leading-relaxed">
             还没有 Key？
-            <a :href="mimoStatus.console_url" target="_blank" rel="noopener noreferrer" class="text-pink-400 hover:text-pink-300 underline">
+            <a :href="mimoStatus.console_url" target="_blank" rel="noopener noreferrer" class="text-accent hover:opacity-80 underline underline-offset-2">
               去 MiMo 开放平台生成 API Key ↗
             </a>
-            （创建后复制粘贴到这里保存，立即生效；也可以到「后台 → 设置」统一管理）
+            （保存后立即生效，也可在「系统设置」中统一管理）
           </p>
-          <p v-if="mimoMsg" :class="mimoMsgOk ? 'text-green-400 text-xs' : 'text-red-400 text-xs'">{{ mimoMsg }}</p>
+          <p v-if="mimoMsg" :class="mimoMsgOk ? 'text-success text-xs font-medium' : 'text-danger text-xs font-medium'">{{ mimoMsg }}</p>
         </div>
 
-        <div v-if="form.model === 'doubao-tts'" class="bg-surface2 rounded-xl border border-edge p-4">
-          <div class="flex items-center justify-between mb-2">
-            <label class="block text-sm font-medium text-strong2">豆包 Cookie</label>
+        <!-- 豆包 Cookie 面板 -->
+        <div v-if="form.model === 'doubao-tts'" class="bg-surface2/65 rounded-[16px] border border-edge/45 p-4 sm:p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
-              <span v-if="doubaoCookieStatus.has_cookie" class="text-xs text-green-400">已设置</span>
-              <span v-else class="text-xs text-red-400">未设置</span>
+              <label class="text-sm font-semibold text-strong">豆包 Cookie</label>
+              <span
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium"
+                :class="doubaoCookieStatus.has_cookie ? 'bg-success/12 text-success' : 'bg-danger/12 text-danger'"
+              >
+                {{ doubaoCookieStatus.has_cookie ? '已设置' : '未设置' }}
+              </span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
               <button
                 @click="testDoubaoCookie"
                 :disabled="testingCookie || !doubaoCookieStatus.has_cookie"
-                class="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-50"
+                class="apple-btn-secondary !px-3 !py-1 !text-xs"
               >
-                {{ testingCookie ? '验证中...' : '验证' }}
+                {{ testingCookie ? '验证中…' : '验证' }}
               </button>
               <button
                 @click="startQRLogin"
                 :disabled="qrLoading"
-                class="text-xs text-pink-400 hover:text-pink-300 disabled:opacity-50"
+                class="apple-btn-secondary !px-3 !py-1 !text-xs"
               >
-                {{ qrLoading ? '获取中...' : '扫码获取' }}
+                {{ qrLoading ? '获取中…' : '扫码获取' }}
               </button>
               <button
                 v-if="browserQRAvailable"
                 @click="startBrowserQR"
                 :disabled="qrLoading"
-                class="text-xs text-emerald-400 hover:text-emerald-300 disabled:opacity-50"
+                class="apple-btn-secondary !px-3 !py-1 !text-xs"
                 title="用服务器上的真实浏览器完成扫码登录，可绕过豆包对纯 HTTP 客户端的 2046 风控"
               >
-                {{ qrLoading ? '启动中...' : '浏览器扫码' }}
+                {{ qrLoading ? '启动中…' : '浏览器扫码' }}
               </button>
               <button
                 @click="showCookieInput = !showCookieInput"
-                class="text-xs text-muted hover:text-strong2"
+                class="apple-btn-secondary !px-3 !py-1 !text-xs"
               >
                 {{ showCookieInput ? '收起' : '手动设置' }}
               </button>
             </div>
           </div>
-          <div v-if="doubaoCookieStatus.cookie_preview" class="text-xs text-muted mb-2 truncate">
-            当前: {{ doubaoCookieStatus.cookie_preview }}
-          </div>
-          <div v-if="cookieTestResult" class="mb-2">
-            <span v-if="cookieTestResult.valid" class="text-xs text-green-400">✅ Cookie有效，连接正常</span>
-            <span v-else class="text-xs text-red-400">❌ {{ cookieTestResult.error }}</span>
+
+          <div v-if="doubaoCookieStatus.cookie_preview" class="text-xs text-muted font-mono truncate">
+            当前：{{ doubaoCookieStatus.cookie_preview }}
           </div>
 
-          <!-- QR Code Login -->
-          <div v-if="showQRLogin" class="mt-3 p-4 bg-surface rounded-lg border border-edge">
-            <div class="text-center">
-              <p class="text-sm text-strong2 mb-3">使用抖音 / 豆包 App 扫描二维码登录</p>
-              <div v-if="qrStatus === 'pending' || qrStatus === 'scanned'" class="inline-block p-2 bg-white rounded-lg">
-                <img v-if="qrCodeImg" :src="qrCodeImg" alt="QR Code" class="w-48 h-48" />
-                <div v-else class="w-48 h-48 flex items-center justify-center text-muted">
-                  二维码加载中...
-                </div>
+          <div v-if="cookieTestResult" class="text-xs font-medium">
+            <span v-if="cookieTestResult.valid" class="text-success">Cookie 有效，连接正常</span>
+            <span v-else class="text-danger break-all">{{ cookieTestResult.error }}</span>
+          </div>
+
+          <!-- 扫码登录框 -->
+          <div v-if="showQRLogin" class="mt-2 p-4 sm:p-5 bg-surface rounded-[14px] border border-edge/50 text-center space-y-3">
+            <p class="text-sm font-medium text-strong">使用抖音 / 豆包 App 扫描二维码登录</p>
+            <div v-if="qrStatus === 'pending' || qrStatus === 'scanned'" class="inline-block p-2.5 bg-white rounded-xl shadow-sm border border-black/10">
+              <img v-if="qrCodeImg" :src="qrCodeImg" alt="QR Code" class="w-44 h-44 sm:w-48 sm:h-48" />
+              <div v-else class="w-44 h-44 sm:w-48 sm:h-48 flex items-center justify-center text-xs text-neutral-500">
+                二维码加载中…
               </div>
-              <div v-if="qrMode === 'api' && qrRefreshCount > 0 && (qrStatus === 'pending' || qrStatus === 'scanned')" class="mt-2">
-                <p class="text-yellow-400 text-xs">二维码已自动刷新 {{ qrRefreshCount }} 次，请扫下方最新二维码</p>
-              </div>
-              <div v-if="qrPollError" class="mt-2">
-                <p class="text-red-400 text-xs">轮询异常: {{ qrPollError }}（点“重新获取”刷新二维码）</p>
-              </div>
-              <div v-if="qrStatus === 'scanned'" class="mt-2">
-                <p class="text-yellow-400 text-sm">已扫码，请在手机上确认登录</p>
-              </div>
-              <div v-if="qrStatus === 'confirmed'" class="mt-2">
-                <p class="text-green-400 text-sm">✅ 登录成功，Cookie 已自动保存</p>
-              </div>
-              <div v-if="qrStatus === 'expired'" class="mt-2">
-                <p class="text-red-400 text-sm">二维码已过期，请重新获取</p>
-              </div>
-              <div class="mt-2 text-xs text-muted">
-                <span v-if="qrCountdown > 0 && (qrStatus === 'pending' || qrStatus === 'scanned')">
-                  剩余时间: {{ Math.floor(qrCountdown / 60) }}:{{ String(qrCountdown % 60).padStart(2, '0') }}
-                </span>
-                <span v-else-if="qrStatus === 'pending' || qrStatus === 'scanned'">
-                  二维码已到期，仍在等待手机确认…
-                </span>
-              </div>
-              <div class="mt-3 flex justify-center gap-3">
-                <button
-                  v-if="qrStatus === 'expired' || qrCountdown <= 0"
-                  @click="startQRLogin"
-                  class="px-4 py-1.5 bg-pink-600 text-strong text-sm rounded-lg hover:bg-pink-500"
-                >
-                  重新获取
-                </button>
-                <button
-                  @click="cancelQRLogin"
-                  class="px-4 py-1.5 bg-surface2 text-strong text-sm rounded-lg hover:bg-surface2"
-                >
-                  {{ qrStatus === 'confirmed' ? '关闭' : '取消' }}
-                </button>
-              </div>
+            </div>
+            <div v-if="qrMode === 'api' && qrRefreshCount > 0 && (qrStatus === 'pending' || qrStatus === 'scanned')" class="text-warning text-xs">
+              二维码已自动刷新 {{ qrRefreshCount }} 次，请扫描最新二维码
+            </div>
+            <div v-if="qrPollError" class="text-danger text-xs break-all">
+              轮询异常：{{ qrPollError }}
+            </div>
+            <div v-if="qrStatus === 'scanned'" class="text-warning text-sm font-medium">已扫码，请在手机上确认登录</div>
+            <div v-if="qrStatus === 'confirmed'" class="text-success text-sm font-medium">登录成功，Cookie 已自动保存</div>
+            <div v-if="qrStatus === 'expired'" class="text-danger text-sm font-medium">二维码已过期，请重新获取</div>
+
+            <div class="text-xs text-muted tabular-nums">
+              <span v-if="qrCountdown > 0 && (qrStatus === 'pending' || qrStatus === 'scanned')">
+                剩余时间：{{ Math.floor(qrCountdown / 60) }}:{{ String(qrCountdown % 60).padStart(2, '0') }}
+              </span>
+              <span v-else-if="qrStatus === 'pending' || qrStatus === 'scanned'">
+                二维码已到期，仍在等待手机确认…
+              </span>
+            </div>
+
+            <div class="flex justify-center gap-2.5 pt-1">
+              <button
+                v-if="qrStatus === 'expired' || qrCountdown <= 0"
+                @click="startQRLogin"
+                class="apple-btn-primary !px-4 !py-1.5 !text-xs"
+              >
+                重新获取
+              </button>
+              <button
+                @click="cancelQRLogin"
+                class="apple-btn-secondary !px-4 !py-1.5 !text-xs"
+              >
+                {{ qrStatus === 'confirmed' ? '关闭' : '取消' }}
+              </button>
             </div>
           </div>
 
-          <!-- Manual Cookie Input -->
-          <div v-if="showCookieInput && !showQRLogin" class="space-y-3 mt-3">
+          <!-- 手动粘贴 Cookie -->
+          <div v-if="showCookieInput && !showQRLogin" class="space-y-3 pt-1">
             <textarea
               v-model="doubaoCookie"
               rows="3"
-              class="w-full px-3 py-2 bg-surface2 border border-edge rounded-lg text-strong text-sm placeholder-muted focus:outline-none focus:border-pink-500 resize-none font-mono"
-              placeholder="从浏览器登录 www.doubao.com 后，复制 Cookie 粘贴到这里..."
+              class="apple-input font-mono text-xs sm:text-sm resize-y"
+              placeholder="从浏览器登录 www.doubao.com 后，复制 Cookie 粘贴到这里…"
             ></textarea>
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center gap-3">
               <button
                 @click="saveDoubaoCookie"
                 :disabled="!doubaoCookie.trim() || savingCookie"
-                class="px-4 py-1.5 bg-pink-600 text-strong text-sm rounded-lg hover:bg-pink-500 disabled:opacity-50"
+                class="apple-btn-primary !px-4 !py-1.5 !text-xs"
               >
-                {{ savingCookie ? '保存中...' : '保存 Cookie' }}
+                {{ savingCookie ? '保存中…' : '保存 Cookie' }}
               </button>
-              <span v-if="cookieSaveMsg" :class="cookieSaveOk ? 'text-green-400' : 'text-red-400'" class="text-xs">
+              <span v-if="cookieSaveMsg" :class="cookieSaveOk ? 'text-success' : 'text-danger'" class="text-xs font-medium">
                 {{ cookieSaveMsg }}
               </span>
             </div>
-            <p class="text-xs text-muted">
-              如何获取：浏览器打开 www.doubao.com 并登录 → F12 开发者工具 → Network → 刷新页面 → 点击任意请求 → Headers → Cookie → 复制完整值
+            <p class="text-xs text-muted leading-relaxed">
+              获取方法：浏览器打开 www.doubao.com 并登录 → F12 开发者工具 → Network → 刷新页面 → 点击任意请求 → Headers → 复制完整 Cookie 值
             </p>
           </div>
         </div>
 
+        <!-- 风格指令 / 音色描述 -->
         <div v-if="currentModel && currentModel.supports_style">
-          <label class="block text-sm font-medium text-strong2 mb-2">
+          <label class="block text-xs font-medium text-strong2 mb-1.5">
             {{ form.model === 'mimo-voicedesign' ? '音色描述' : '风格指令' }}
             <span class="text-muted font-normal">（可选）</span>
           </label>
           <textarea
             v-model="form.styleInstruction"
             rows="3"
-            class="w-full px-4 py-3 bg-surface2 border border-edge rounded-xl text-strong placeholder-muted focus:outline-none focus:border-pink-500 resize-none text-sm"
+            class="apple-input resize-y text-sm"
             :placeholder="stylePlaceholder"
           ></textarea>
-          <p v-if="form.model === 'mimo-voicedesign'" class="text-muted text-xs mt-1">
-            描述越具体，生成的音色越贴近预期。可包含：性别年龄、音色质感、情绪语气、语速节奏等维度。
+          <p v-if="form.model === 'mimo-voicedesign'" class="text-muted text-xs mt-1.5">
+            描述越具体，生成的音色越贴近预期，可包含性别年龄、音色质感、情绪语气、语速节奏等维度。
           </p>
-          <p v-else-if="form.model === 'mimo-tts'" class="text-muted text-xs mt-1">
-            支持自然语言描述风格（如"温柔轻柔的声音，语速缓慢"）和音频标签（如"(磁性)内容"）。
+          <p v-else-if="form.model === 'mimo-tts'" class="text-muted text-xs mt-1.5">
+            支持自然语言描述风格（如“温柔轻柔的声音，语速缓慢”）和音频标签（如“(磁性)内容”）。
           </p>
         </div>
 
-        <div class="flex items-center justify-end gap-4 pt-4 border-t border-edge">
+        <!-- 提交按钮 -->
+        <div class="flex items-center justify-end pt-4 border-t border-edge/45">
           <button
             @click="handleGenerate"
             :disabled="!canGenerate || submitting"
-            class="px-8 py-3 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center gap-2"
+            class="apple-btn-ink !px-7 !py-3 !text-[15px] w-full sm:w-auto"
           >
-            <svg v-if="submitting" class="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
+            <svg v-if="submitting" class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
             </svg>
-            {{ submitting ? '提交中...' : '开始生成' }}
+            {{ submitting ? '提交中…' : '开始生成语音' }}
           </button>
         </div>
       </div>
 
-      <div v-if="activeTaskId" class="space-y-6">
-        <div class="bg-surface rounded-2xl border border-edge p-6">
-          <div class="flex items-center justify-between mb-4">
-            <div class="flex items-center gap-3">
-              <div v-if="taskStatus === 'pending' || taskStatus === 'processing'" class="animate-spin rounded-full h-6 w-6 border-b-2 border-pink-500"></div>
-              <svg v-else-if="taskStatus === 'completed'" class="w-6 h-6 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+      <!-- 进行中 / 已完成任务视图 -->
+      <div v-if="activeTaskId" class="apple-card p-5 sm:p-7 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-3">
+            <div v-if="taskStatus === 'pending' || taskStatus === 'processing'" class="animate-spin rounded-full h-5 w-5 border-2 border-edge border-t-accent"></div>
+            <div v-else-if="taskStatus === 'completed'" class="w-6 h-6 rounded-full bg-success/15 text-success flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
               </svg>
-              <svg v-else class="w-6 h-6 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </div>
+            <div v-else class="w-6 h-6 rounded-full bg-danger/15 text-danger flex items-center justify-center">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
               </svg>
-              <span class="text-strong font-medium text-lg">{{ statusText }}</span>
             </div>
-            <span v-if="taskStatus === 'pending' || taskStatus === 'processing'" class="text-muted text-sm">
-              可以离开此页面，任务在后台继续执行 | 已用时: {{ formatDuration((now - taskStartTime) / 1000) }}
-            </span>
-            <span v-else-if="taskStatus === 'completed'" class="text-muted text-sm">
-              用时: {{ formatDuration((now - taskStartTime) / 1000) }}
-            </span>
+            <span class="text-strong font-semibold text-base sm:text-lg">{{ statusText }}</span>
           </div>
 
-          <div v-if="taskStatus === 'pending' || taskStatus === 'processing'" class="space-y-3">
-            <div class="flex justify-between text-sm text-muted">
-              <span>进度: {{ taskProgress }} / {{ taskTotalChunks }} 段</span>
-              <span>{{ taskPercent }}%</span>
-            </div>
-            <div class="w-full bg-surface2 rounded-full h-3">
-              <div
-                class="bg-gradient-to-r from-pink-500 to-purple-600 h-3 rounded-full transition-all duration-500"
-                :style="{ width: taskPercent + '%' }"
-              ></div>
-            </div>
-          </div>
+          <span v-if="taskStatus === 'pending' || taskStatus === 'processing'" class="text-muted text-xs sm:text-sm tabular-nums">
+            可离开此页，后台继续执行 · 已用时 {{ formatDuration((now - taskStartTime) / 1000) }}
+          </span>
+          <span v-else-if="taskStatus === 'completed'" class="text-muted text-xs sm:text-sm tabular-nums">
+            总用时 {{ formatDuration((now - taskStartTime) / 1000) }}
+          </span>
+        </div>
 
-          <div v-if="taskStatus === 'completed'" class="space-y-3">
-            <div class="text-strong2">
-              <p>章节: {{ taskTitle }}</p>
-              <p>分段数: {{ taskTotalChunks }}</p>
-              <p>专辑ID: {{ taskAlbumId }}</p>
-            </div>
-            <div class="flex gap-3 mt-4">
-              <router-link
-                :to="`/admin/albums/${taskAlbumId}/chapters`"
-                class="px-6 py-2 bg-gradient-to-r from-pink-500 to-purple-600 text-strong font-medium rounded-xl hover:opacity-90 transition-opacity"
-              >
-                查看章节
-              </router-link>
-              <button
-                @click="resetForm"
-                class="px-6 py-2 bg-surface2 text-strong rounded-xl hover:bg-surface2 transition-colors"
-              >
-                继续制作
-              </button>
-            </div>
+        <div v-if="taskStatus === 'pending' || taskStatus === 'processing'" class="space-y-2">
+          <div class="flex justify-between text-xs text-muted tabular-nums">
+            <span>进度：{{ taskProgress }} / {{ taskTotalChunks }} 段</span>
+            <span>{{ taskPercent }}%</span>
           </div>
+          <div class="w-full bg-surface2 rounded-full h-2 overflow-hidden">
+            <div
+              class="bg-accent h-2 rounded-full transition-all duration-500"
+              :style="{ width: taskPercent + '%' }"
+            ></div>
+          </div>
+        </div>
 
-          <div v-if="taskStatus === 'failed'" class="space-y-3">
-            <p class="text-red-400">{{ taskError }}</p>
-            <button
-              @click="resetForm"
-              class="px-6 py-2 bg-surface2 text-strong rounded-xl hover:bg-surface2 transition-colors"
-            >
-              重新制作
+        <div v-if="taskStatus === 'completed'" class="space-y-4">
+          <div class="text-sm text-strong2 space-y-1 bg-surface2/60 rounded-[14px] p-4 border border-edge/40">
+            <p><span class="text-muted">章节：</span>{{ taskTitle }}</p>
+            <p class="tabular-nums"><span class="text-muted">分段数：</span>{{ taskTotalChunks }}</p>
+            <p class="tabular-nums"><span class="text-muted">专辑 ID：</span>{{ taskAlbumId }}</p>
+          </div>
+          <div class="flex flex-wrap gap-2.5">
+            <router-link :to="`/admin/albums/${taskAlbumId}/chapters`" class="apple-btn-primary">
+              查看章节
+            </router-link>
+            <button @click="resetForm" class="apple-btn-secondary">
+              继续制作
             </button>
           </div>
         </div>
 
+        <div v-if="taskStatus === 'failed'" class="space-y-3">
+          <p class="text-danger text-sm break-all">{{ taskError }}</p>
+          <button @click="resetForm" class="apple-btn-secondary">
+            重新制作
+          </button>
+        </div>
       </div>
 
-      <!-- 历史任务：始终可见，可点击查看详情 -->
-      <div class="bg-surface/50 rounded-xl p-4 border border-edge/50 mt-6">
-        <div class="flex items-center justify-between mb-3">
-          <h3 class="text-muted text-sm font-medium">历史任务</h3>
-          <button @click="loadRecentTasks" class="text-xs text-blue-400 hover:text-blue-300">刷新</button>
+      <!-- 历史任务 -->
+      <section class="apple-card overflow-hidden mt-6">
+        <div class="px-4 sm:px-6 py-4 border-b border-edge/45 flex items-center justify-between gap-2">
+          <h3 class="text-sm sm:text-base font-semibold text-strong">历史任务</h3>
+          <button @click="loadRecentTasks" class="text-xs font-medium text-accent hover:opacity-80">刷新</button>
         </div>
-        <div v-if="recentTasks.length === 0" class="text-muted text-sm">暂无</div>
-        <div v-else class="space-y-1">
+
+        <div v-if="recentTasks.length === 0" class="py-8 text-center text-muted text-sm">
+          暂无生成记录
+        </div>
+
+        <div v-else class="divide-y divide-edge/40">
           <div
             v-for="t in recentTasks"
             :key="t.id"
-            class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm py-1.5 px-2 rounded-lg hover:bg-surface2/50 cursor-pointer"
-            :class="{ 'bg-surface2/60': selectedTaskId === t.id }"
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 px-4 sm:px-6 py-3 hover:bg-nav-hover cursor-pointer transition-colors"
+            :class="{ 'bg-accent/[0.06]': selectedTaskId === t.id }"
             @click="viewTask(t)"
           >
             <div class="flex items-center gap-2 min-w-0 flex-1">
-              <span class="text-strong2 truncate">{{ t.title }}</span>
-              <span class="text-xs text-muted shrink-0">#{{ t.id }}</span>
+              <span class="text-sm font-medium text-strong truncate">{{ t.title }}</span>
+              <span class="text-xs text-muted tabular-nums shrink-0">#{{ t.id }}</span>
             </div>
-            <div class="flex items-center gap-3 shrink-0">
+            <div class="flex flex-wrap items-center gap-2.5 shrink-0 tabular-nums">
               <span class="text-xs text-muted">{{ formatTime(t.created_at) }}</span>
-              <span v-if="t.status === 'completed'" class="text-xs text-green-500">{{ formatDuration(t.updated_at - t.created_at) }}</span>
-              <span v-else-if="t.status === 'processing'" class="text-xs text-yellow-400">{{ formatDuration((now - t.created_at * 1000) / 1000) }} 进行中</span>
+              <span v-if="t.status === 'completed'" class="text-xs text-success">
+                {{ formatDuration(t.updated_at - t.created_at) }}
+              </span>
+              <span v-else-if="t.status === 'processing'" class="text-xs text-accent">
+                {{ formatDuration((now - t.created_at * 1000) / 1000) }} 进行中
+              </span>
               <span :class="taskStatusClass(t.status)">{{ taskStatusText(t.status) }}</span>
             </div>
           </div>
         </div>
 
-        <!-- 选中任务的详情 -->
-        <div v-if="selectedTask" class="mt-3 p-3 bg-base rounded-lg border border-edge/50">
-          <div class="flex items-center justify-between mb-1">
-            <span class="text-sm text-strong font-medium">任务 #{{ selectedTask.id }}: {{ selectedTask.title }}</span>
+        <!-- 选中任务详情 -->
+        <div v-if="selectedTask" class="p-4 sm:p-6 bg-surface2/55 border-t border-edge/45 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm text-strong font-semibold break-words">
+              任务 #{{ selectedTask.id }}：{{ selectedTask.title }}
+            </span>
             <span :class="taskStatusClass(selectedTask.status)">{{ taskStatusText(selectedTask.status) }}</span>
           </div>
-          <div class="text-xs text-muted mb-2">
-            创建: {{ formatTime(selectedTask.created_at) }}
-            <template v-if="selectedTask.status === 'completed'"> | 用时: {{ formatDuration(selectedTask.updated_at - selectedTask.created_at) }}</template>
-            <template v-else-if="selectedTask.status === 'processing'"> | 已用时: {{ formatDuration((now - selectedTask.created_at * 1000) / 1000) }}</template>
-            <span class="ml-2">进度: {{ selectedTask.progress }}/{{ selectedTask.total_chunks }} 段</span>
-            <span class="ml-2">模型: {{ selectedTask.model }}</span>
+          <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted tabular-nums">
+            <span>创建：{{ formatTime(selectedTask.created_at) }}</span>
+            <span v-if="selectedTask.status === 'completed'">用时：{{ formatDuration(selectedTask.updated_at - selectedTask.created_at) }}</span>
+            <span v-else-if="selectedTask.status === 'processing'">已用时：{{ formatDuration((now - selectedTask.created_at * 1000) / 1000) }}</span>
+            <span>进度：{{ selectedTask.progress }}/{{ selectedTask.total_chunks }} 段</span>
+            <span>模型：{{ selectedTask.model }}</span>
           </div>
-          <div v-if="selectedTask.chapter_id" class="text-xs text-green-400 mb-1">
-            ✅ 已生成章节 #{{ selectedTask.chapter_id }}
-            <router-link v-if="selectedTask.album_id" :to="`/admin/albums/${selectedTask.album_id}/chapters`" class="text-blue-400 hover:text-blue-300 ml-1">查看章节</router-link>
+          <div v-if="selectedTask.chapter_id" class="text-xs text-success font-medium">
+            已生成章节 #{{ selectedTask.chapter_id }}
+            <router-link
+              v-if="selectedTask.album_id"
+              :to="`/admin/albums/${selectedTask.album_id}/chapters`"
+              class="text-accent hover:opacity-80 ml-1.5 underline underline-offset-2"
+            >
+              查看章节
+            </router-link>
           </div>
-          <div v-if="selectedTask.error" class="text-xs text-red-400 mb-1 break-all">❌ {{ selectedTask.error }}</div>
-          <div v-if="selectedTask.log" class="text-xs text-muted whitespace-pre-wrap max-h-48 overflow-y-auto bg-surface/60 rounded p-2 mt-1">{{ selectedTask.log }}</div>
+          <div v-if="selectedTask.error" class="text-xs text-danger break-all">{{ selectedTask.error }}</div>
+          <div
+            v-if="selectedTask.log"
+            class="text-xs font-mono text-strong2 whitespace-pre-wrap break-words max-h-52 overflow-y-auto overflow-x-auto bg-surface rounded-[12px] border border-edge/45 p-3 mt-1"
+          >
+            {{ selectedTask.log }}
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   </Layout>
 </template>
@@ -543,13 +580,13 @@ const showQRLogin = ref(false)
 const qrPollError = ref('')
 const qrRefreshCount = ref(0)
 const browserQRAvailable = ref(false)
-const qrMode = ref('api')          // 'api' = 纯 HTTP 扫码；'browser' = browser-login sidecar
+const qrMode = ref('api')
 const browserQRSession = ref('')
 let browserQRTimer = null
 const qrCodeImg = ref('')
 const qrCodeUrl = ref('')
 const qrSessionId = ref('')
-const qrStatus = ref('') // pending, scanned, confirmed, expired
+const qrStatus = ref('')
 const qrLoading = ref(false)
 const qrCountdown = ref(0)
 let qrPollTimer = null
@@ -600,7 +637,6 @@ const estimatedChunks = computed(() => {
   }
   if (model && model.max_text_length) {
     if (len <= model.max_text_length) return 1
-    // 预留 100 字给分段边界余量，且保证除数不小于 1
     return Math.ceil(len / Math.max(1, model.max_text_length - 100))
   }
   if (len <= 1400) return 1
@@ -623,7 +659,7 @@ const statusText = computed(() => {
   switch (taskStatus.value) {
     case 'pending': return '等待处理...'
     case 'processing': return `正在生成语音 (${taskProgress.value}/${taskTotalChunks.value})...`
-    case 'completed': return '生成完成！'
+    case 'completed': return '生成完成'
     case 'failed': return '生成失败'
     default: return ''
   }
@@ -641,10 +677,10 @@ const taskStatusText = (status) => {
 
 const taskStatusClass = (status) => {
   switch (status) {
-    case 'completed': return 'text-green-400'
-    case 'failed': return 'text-red-400'
-    case 'processing': return 'text-yellow-400'
-    default: return 'text-muted'
+    case 'completed': return 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-success/12 text-success'
+    case 'failed': return 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-danger/12 text-danger'
+    case 'processing': return 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-accent/12 text-accent'
+    default: return 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface2 text-muted'
   }
 }
 
@@ -708,7 +744,6 @@ const testDoubaoCookie = async () => {
   }
 }
 
-// ---- MiMo Key ----
 const loadMimoStatus = async () => {
   try {
     const res = await api.getMimoKey()
@@ -754,7 +789,6 @@ const testMimoKey = async () => {
   }
 }
 
-// ---- PDF 绘本 ----
 const onPDFPick = (event) => {
   const file = event.target.files?.[0]
   pdfFile.value = file && file.type === 'application/pdf' || (file && /\.pdf$/i.test(file.name)) ? file : null
@@ -778,7 +812,6 @@ const parsePDF = async () => {
     formData.append('file', pdfFile.value)
     const res = await api.generateStoryFromPDF(formData, (e) => {
       if (e.total) {
-        // 上传进度只占前 30%，其余时间在等大模型
         pdfProgress.value = Math.min(30, Math.round((e.loaded / e.total) * 30))
       }
     })
@@ -898,7 +931,6 @@ const startQRPolling = () => {
       const res = await api.checkQRStatus(qrSessionId.value)
       const { status, data } = res.data
       if (status === 'refreshed' && data && data.session_id) {
-        // 码过期后后端已自动换新码：无感替换图片并重启倒计时
         qrSessionId.value = data.session_id
         qrCodeImg.value = data.qr_code_img
         qrCodeUrl.value = data.qr_code_url
@@ -941,7 +973,6 @@ const startQRCountdown = () => {
   qrCountdownTimer = setInterval(() => {
     qrCountdown.value--
     if (qrCountdown.value <= 0) {
-      // 码的有效期到了，但手机端确认常常晚到；继续轮询，由服务端宽限期决定 expired
       qrCountdown.value = 0
       stopQRCountdown()
     }
@@ -1022,7 +1053,6 @@ const loadTTSModels = async () => {
     }
   } catch (err) {
     console.error('Failed to load TTS models:', err)
-    // 后端 /tts/models 拿不到时的兜底列表：本地 TTS 引擎已下线，只列线上可用的引擎
     ttsModels.value = [
       {
         id: 'doubao-tts',

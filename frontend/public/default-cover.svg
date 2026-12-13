@@ -1,24 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ec4899"/>
-      <stop offset="100%" stop-color="#8b5cf6"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="400" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E7E3DC"/>
+      <stop offset="100%" stop-color="#D4CEC4"/>
     </linearGradient>
-    <linearGradient id="disc" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f472b6"/>
-      <stop offset="100%" stop-color="#a78bfa"/>
+    <linearGradient id="spine" x1="0" y1="0" x2="28" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.10"/>
+      <stop offset="60%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
     </linearGradient>
   </defs>
   <rect width="400" height="400" fill="url(#bg)"/>
-  <circle cx="200" cy="195" r="150" fill="#ffffff" opacity="0.08"/>
-  <circle cx="200" cy="195" r="118" fill="#ffffff" opacity="0.12"/>
-  <circle cx="200" cy="185" r="78" fill="#ffffff" opacity="0.95"/>
-  <!-- 音符：音杆 + 双符头 -->
-  <rect x="196" y="128" width="9" height="96" rx="4.5" fill="#ec4899"/>
-  <path d="M205 150 q 34 -12 30 22 l -30 6 z" fill="#8b5cf6"/>
-  <circle cx="196" cy="218" r="17" fill="#8b5cf6"/>
-  <circle cx="216" cy="209" r="17" fill="#8b5cf6"/>
-  <circle cx="196" cy="218" r="6" fill="#ffffff" opacity="0.85"/>
-  <circle cx="216" cy="209" r="6" fill="#ffffff" opacity="0.85"/>
-  <text x="200" y="330" text-anchor="middle" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif" font-size="34" font-weight="600" fill="#ffffff" opacity="0.96">有声书</text>
+  <rect width="28" height="400" fill="url(#spine)"/>
+  <g transform="translate(160, 148)" fill="#1D1D1F" fill-opacity="0.76">
+    <rect x="0" y="24" width="10" height="44" rx="5"/>
+    <rect x="20" y="6" width="10" height="80" rx="5"/>
+    <rect x="40" y="16" width="10" height="60" rx="5"/>
+    <rect x="60" y="28" width="10" height="36" rx="5"/>
+  </g>
 </svg>

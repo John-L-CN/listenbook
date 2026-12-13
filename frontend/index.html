@@ -4,12 +4,18 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <title>有声书</title>
     <script>
-      // 主题预加载：避免刷新时闪烁（Layout onMounted 也会同步一次）
+      // 主题预加载：默认浅色瓷白主题，仅当用户显式偏好 dark 时切入深色，避免首屏闪烁
       try {
         var t = localStorage.getItem('listenbook_theme')
-        if (t === 'light') document.documentElement.setAttribute('data-theme', 'light')
+        if (t === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark')
+        } else {
+          document.documentElement.setAttribute('data-theme', 'light')
+        }
       } catch (e) {}
     </script>
   </head>
