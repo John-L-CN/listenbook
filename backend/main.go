@@ -63,6 +63,23 @@ func resolveAdminPassword() string {
 	return pwd
 }
 
+// dataDir 运行时数据根目录（数据库/音频/封面/品牌图/Cookie）。
+// 默认 ./data 与 Docker、本地开发行为完全一致；桌面端用 DATA_DIR 指向应用用户目录。
+var dataDir = resolveDataDir()
+
+// resolveDataDir 读取 DATA_DIR（空值回落 ./data 的等价形式 "data"）
+func resolveDataDir() string {
+	if v := strings.TrimSpace(os.Getenv("DATA_DIR")); v != "" {
+		return filepath.Clean(v)
+	}
+	return "data"
+}
+
+// dataPath 拼接运行时数据路径，取代散落各处的硬编码 "data/..."
+func dataPath(elem ...string) string {
+	return filepath.Join(append([]string{dataDir}, elem...)...)
+}
+
 // DefaultCoverPath 无封面专辑使用的默认封面（ensureDefaultCover 启动时生成到 data/covers/）
 const DefaultCoverPath = "/static/covers/default-cover.svg"
 
@@ -162,7 +179,7 @@ var qrLoginMgr *doubao.QRLoginManager
 func initDoubaoTTS() {
 	cookie := os.Getenv("DOUBAO_COOKIE")
 	if cookie == "" {
-		saved, err := os.ReadFile("data/doubao_cookie.txt")
+		saved, err := os.ReadFile(dataPath("doubao_cookie.txt"))
 		if err == nil && len(saved) > 0 {
 			cookie = strings.TrimSpace(string(saved))
 			log.Println("Doubao TTS: loaded cookie from file")
@@ -187,10 +204,10 @@ func initDoubaoTTS() {
 
 func ensureDataDirs() {
 	dirs := []string{
-		"./data",
-		"./data/covers",
-		"./data/audio",
-		"./data/branding",
+		dataDir,
+		dataPath("covers"),
+		dataPath("audio"),
+		dataPath("branding"),
 	}
 
 	for _, dir := range dirs {
@@ -202,7 +219,7 @@ func ensureDataDirs() {
 
 // ensureDefaultCover 无封面专辑的默认图片：不存在时写入 data/covers/default-cover.svg
 func ensureDefaultCover() {
-	path := filepath.Join("data", "covers", "default-cover.svg")
+	path := filepath.Join(dataDir, "covers", "default-cover.svg")
 	if _, err := os.Stat(path); err == nil {
 		return
 	}
@@ -346,9 +363,20 @@ func main() {
 
 	// 静态资源带缓存头：封面/音频文件名均为 UUID，内容不会原地变更，可强缓存
 	static := r.Group("/static", staticCacheMiddleware)
-	static.Static("/covers", "./data/covers")
-	static.Static("/audio", "./data/audio")
-	static.Static("/branding", "./data/branding")
+	static.Static("/covers", dataPath("covers"))
+	static.Static("/audio", dataPath("audio"))
+	static.Static("/branding", dataPath("branding"))
+
+	// STATIC_DIR：桌面端/单机部署由 Go 直接托管前端 dist（同源，省掉 nginx 与 CORS）
+	if dir := strings.TrimSpace(os.Getenv("STATIC_DIR")); dir != "" {
+		if abs, err := filepath.Abs(dir); err != nil {
+			log.Printf("WARNING: STATIC_DIR=%s 解析失败(%v)，跳过前端静态托管", dir, err)
+		} else if st, err := os.Stat(abs); err != nil || !st.IsDir() {
+			log.Printf("WARNING: STATIC_DIR=%s 不可用(%v)，跳过前端静态托管", dir, err)
+		} else {
+			serveSPA(r, abs)
+		}
+	}
 
 	r.GET("/health", healthHandler)
 
@@ -438,12 +466,49 @@ func main() {
 	log.Println("Server stopped")
 }
 
-// listenAddr 监听地址：默认 :3000，可用 PORT 覆盖（容器内端口映射不一致时有用）
+// listenAddr 监听地址：默认 :3000；PORT 覆盖端口，LISTEN_ADDR 覆盖绑定地址。
+// 桌面端（Electron）用 LISTEN_ADDR=127.0.0.1 把服务锁在本机回环，避免局域网暴露未鉴权接口。
 func listenAddr() string {
+	port := "3000"
 	if p := strings.TrimSpace(os.Getenv("PORT")); p != "" {
-		return ":" + p
+		port = p
 	}
-	return ":3000"
+	return net.JoinHostPort(strings.TrimSpace(os.Getenv("LISTEN_ADDR")), port)
+}
+
+// serveSPA 托管前端构建产物：命中文件直接返回，未命中回落到 index.html（Vue history 路由）。
+// 未配置 STATIC_DIR 时不注册，保持 Docker/nginx 部署原样。
+func serveSPA(r *gin.Engine, dir string) {
+	indexPath := filepath.Join(dir, "index.html")
+	r.NoRoute(func(c *gin.Context) {
+		p := c.Request.URL.Path
+		if strings.HasPrefix(p, "/api/") || (c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+			return
+		}
+		rel := strings.TrimPrefix(filepath.Clean("/"+p), "/")
+		if rel == "" || rel == "." {
+			rel = "index.html"
+		}
+		full := filepath.Join(dir, rel)
+		// 目录穿越保护：拼接结果必须仍在静态根目录内
+		if full != dir && !strings.HasPrefix(full, dir+string(filepath.Separator)) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
+			return
+		}
+		if info, err := os.Stat(full); err == nil && !info.IsDir() {
+			if strings.HasPrefix(rel, "assets"+string(filepath.Separator)) {
+				c.Header("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				c.Header("Cache-Control", "public, max-age=3600")
+			}
+			c.File(full)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.File(indexPath)
+	})
+	log.Printf("Serving frontend from %s", dir)
 }
 
 // setupTrustedProxies 只信任内网/回环反代，避免客户端伪造 X-Forwarded-For 绕过登录限流
@@ -614,7 +679,7 @@ func hostnameOnly(host string) string {
 }
 
 func initDB() {
-	sqlDB, err := sql.Open("sqlite", "./data/listenbook.db")
+	sqlDB, err := sql.Open("sqlite", dataPath("listenbook.db"))
 	if err != nil {
 		log.Fatal("Failed to open database:", err)
 	}
@@ -714,7 +779,7 @@ func createAlbum(c *gin.Context) {
 		}
 		ext := filepath.Ext(file.Filename)
 		filename := uuid.New().String() + ext
-		filepath := filepath.Join("data", "covers", filename)
+		filepath := filepath.Join(dataDir, "covers", filename)
 
 		if err := c.SaveUploadedFile(file, filepath); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save cover image"})
@@ -761,13 +826,13 @@ func updateAlbum(c *gin.Context) {
 		}
 		// 删除旧封面（默认封面是共享资源，不能删）
 		if album.CoverPath != "" && album.CoverPath != DefaultCoverPath {
-			oldPath := filepath.Join("data", "covers", filepath.Base(album.CoverPath))
+			oldPath := filepath.Join(dataDir, "covers", filepath.Base(album.CoverPath))
 			os.Remove(oldPath)
 		}
 
 		ext := filepath.Ext(file.Filename)
 		filename := uuid.New().String() + ext
-		filepath := filepath.Join("data", "covers", filename)
+		filepath := filepath.Join(dataDir, "covers", filename)
 
 		if err := c.SaveUploadedFile(file, filepath); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save cover image"})
@@ -825,11 +890,11 @@ func deleteAlbum(c *gin.Context) {
 	// 数据库提交成功后再删文件，失败最多留下无引用的孤儿文件，不会破坏数据一致性
 	for _, chapter := range chapters {
 		if chapter.FilePath != "" {
-			os.Remove(filepath.Join("data", "audio", filepath.Base(chapter.FilePath)))
+			os.Remove(filepath.Join(dataDir, "audio", filepath.Base(chapter.FilePath)))
 		}
 	}
 	if album.CoverPath != "" && album.CoverPath != DefaultCoverPath {
-		os.Remove(filepath.Join("data", "covers", filepath.Base(album.CoverPath)))
+		os.Remove(filepath.Join(dataDir, "covers", filepath.Base(album.CoverPath)))
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Album deleted successfully", "deleted_chapters": len(chapterIDs)})
@@ -889,7 +954,7 @@ func addChapter(c *gin.Context) {
 		}
 		ext := filepath.Ext(file.Filename)
 		filename := uuid.New().String() + ext
-		filepath := filepath.Join("data", "audio", filename)
+		filepath := filepath.Join(dataDir, "audio", filename)
 
 		if err := c.SaveUploadedFile(file, filepath); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save audio file"})
@@ -947,7 +1012,7 @@ func batchAddChapters(c *gin.Context) {
 
 		ext := filepath.Ext(file.Filename)
 		filename := uuid.New().String() + ext
-		filepath := filepath.Join("data", "audio", filename)
+		filepath := filepath.Join(dataDir, "audio", filename)
 
 		if err := c.SaveUploadedFile(file, filepath); err != nil {
 			log.Printf("Failed to save audio file %s: %v", file.Filename, err)
@@ -1021,13 +1086,13 @@ func updateChapter(c *gin.Context) {
 				return
 			}
 			if chapter.FilePath != "" {
-				oldPath := filepath.Join("data", "audio", filepath.Base(chapter.FilePath))
+				oldPath := filepath.Join(dataDir, "audio", filepath.Base(chapter.FilePath))
 				os.Remove(oldPath)
 			}
 
 			ext := filepath.Ext(file.Filename)
 			filename := uuid.New().String() + ext
-			filepath := filepath.Join("data", "audio", filename)
+			filepath := filepath.Join(dataDir, "audio", filename)
 
 			if err := c.SaveUploadedFile(file, filepath); err != nil {
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save audio file"})
@@ -1069,7 +1134,7 @@ func deleteChapter(c *gin.Context) {
 	}
 
 	if chapter.FilePath != "" {
-		oldPath := filepath.Join("data", "audio", filepath.Base(chapter.FilePath))
+		oldPath := filepath.Join(dataDir, "audio", filepath.Base(chapter.FilePath))
 		os.Remove(oldPath)
 	}
 
@@ -1302,7 +1367,7 @@ func downloadAlbum(c *gin.Context) {
 		}
 
 		filename := filepath.Base(chapter.FilePath)
-		srcPath := filepath.Join("data", "audio", filename)
+		srcPath := filepath.Join(dataDir, "audio", filename)
 
 		file, err := os.Open(srcPath)
 		if err != nil {
@@ -2027,7 +2092,7 @@ func processTTSTask(taskID uint, chunks []string) {
 		audioExt = ".wav"
 	}
 	filename := uuid.New().String() + audioExt
-	audioPath := filepath.Join("data", "audio", filename)
+	audioPath := filepath.Join(dataDir, "audio", filename)
 	if err := os.WriteFile(audioPath, combinedAudio, 0644); err != nil {
 		appendTaskLog(taskID, "保存音频文件失败: "+err.Error())
 		db.Model(&models.TTSTask{}).Where("id = ?", taskID).Updates(map[string]interface{}{
@@ -2268,7 +2333,7 @@ func doubaoUpdateCookieHandler(c *gin.Context) {
 
 	doubaoTTS.SetCookie(req.Cookie)
 
-	if err := os.WriteFile("data/doubao_cookie.txt", []byte(req.Cookie), 0600); err != nil {
+	if err := os.WriteFile(dataPath("doubao_cookie.txt"), []byte(req.Cookie), 0600); err != nil {
 		log.Printf("[DoubaoTTS] Cookie保存到文件失败: %v", err)
 	} else {
 		log.Println("[DoubaoTTS] Cookie已更新并保存")
@@ -2394,7 +2459,7 @@ func doubaoQRStatusHandler(c *gin.Context) {
 	if status == "confirmed" && cookies != "" {
 		if doubaoTTS != nil {
 			doubaoTTS.SetCookie(cookies)
-			if err := os.WriteFile("data/doubao_cookie.txt", []byte(cookies), 0600); err != nil {
+			if err := os.WriteFile(dataPath("doubao_cookie.txt"), []byte(cookies), 0600); err != nil {
 				log.Printf("[QRLogin] Cookie保存到文件失败: %v", err)
 			} else {
 				log.Println("[QRLogin] Cookie已自动保存")
@@ -2447,7 +2512,7 @@ func downloadChapter(c *gin.Context) {
 	}
 
 	filename := filepath.Base(chapter.FilePath)
-	srcPath := filepath.Join("data", "audio", filename)
+	srcPath := filepath.Join(dataDir, "audio", filename)
 
 	file, err := os.Open(srcPath)
 	if err != nil {
@@ -2514,7 +2579,7 @@ func downloadChapters(c *gin.Context) {
 		}
 
 		filename := filepath.Base(chapter.FilePath)
-		srcPath := filepath.Join("data", "audio", filename)
+		srcPath := filepath.Join(dataDir, "audio", filename)
 
 		file, err := os.Open(srcPath)
 		if err != nil {

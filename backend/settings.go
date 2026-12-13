@@ -56,13 +56,15 @@ const (
 const MimoConsoleURL = "https://platform.xiaomimimo.com/#/console/api-keys"
 
 const (
-	brandingDir   = "data/branding"
 	brandingURL   = "/static/branding"
 	maxLogoSize   = 2 << 20 // Logo ≤ 2MB
 	maxPromptRune = 4000    // 提示词上限
 )
 
 // clearSecretValue 前端传这个特殊值时表示清空已保存的密钥
+// brandingDir 站点 Logo 目录：跟随 DATA_DIR（桌面端指向用户数据目录）
+var brandingDir = dataPath("branding")
+
 const clearSecretValue = "__clear__"
 
 var (

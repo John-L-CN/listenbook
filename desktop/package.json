@@ -1,0 +1,27 @@
+{
+  "name": "listenbook-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ListenBook 有声书桌面客户端（内置 Go 后端，开箱即用，无需 NAS）",
+  "author": {
+    "name": "John-L-CN",
+    "email": "393956615@qq.com"
+  },
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "src/main.js",
+  "scripts": {
+    "dev": "node scripts/build.mjs --dev && electron .",
+    "build": "node scripts/build.mjs",
+    "build:dir": "node scripts/build.mjs --dir",
+    "build:linux": "node scripts/build.mjs --linux",
+    "build:win": "node scripts/build.mjs --win",
+    "build:mac": "node scripts/build.mjs --mac",
+    "icon": "node scripts/make-icon.mjs"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "homepage": "https://github.com/John-L-CN/listenbook"
+}

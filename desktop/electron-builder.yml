@@ -1,0 +1,51 @@
+appId: com.listenbook.desktop
+productName: ListenBook
+copyright: MIT © ListenBook contributors
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - package.json
+  - src/**/*
+
+extraResources:
+  # .stage 里放 backend/<二进制> 与 web/<前端 dist>，打包后即 resourcesPath 根下
+  - from: .stage
+    to: .
+    filter:
+      - '**/*'
+
+asar: true
+compression: normal
+artifactName: ListenBook-${version}-${os}-${arch}.${ext}
+
+linux:
+  target:
+    - AppImage
+    - deb
+  category: AudioVideo
+  synopsis: 有声书播放器（内置后端，无需 NAS）
+  icon: build/icon.png
+
+win:
+  target:
+    - nsis
+    - portable
+  icon: build/icon.png
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  shortcutName: ListenBook
+
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.entertainment
+  icon: build/icon.png
+  darkModeSupport: true
