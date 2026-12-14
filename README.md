@@ -55,7 +55,7 @@
    - **Windows**：`%APPDATA%\ListenBook\data`
    - **macOS**：`~/Library/Application Support/ListenBook/data`
    - **Linux**：`~/.config/ListenBook/data`
-2. 首次启动会在上述数据同级目录自动生成随机管理密码文件 `admin-password.txt`（想改密码直接编辑后重启即可）。
+2. 首次启动的默认访问密码是 `listenbook`，登录后可在「系统设置 → 访问控制」里改成自己的密码；桌面端只在本机运行，也可以直接关闭访问密码，之后打开即进后台（忘记密码时用环境变量 `ACCESS_PASSWORD_RESET=1` 启动一次即可重置）。
 3. **跨设备迁移**：以后买了 NAS，只要把本地的 `data/` 文件夹完整拷贝到 NAS 挂载目录，Docker 版立刻无缝接管所有专辑、章节和进度。
 4. **从源码打包桌面端**：执行 `cd desktop && npm install && npm run build`（或通过 `.github/workflows/desktop-build.yml` 三平台构建），详细说明见 [desktop/README.md](desktop/README.md)。
 
@@ -68,14 +68,14 @@
 ```bash
 git clone https://github.com/John-L-CN/listenbook.git
 cd listenbook
-cp .env.example .env        # 建议至少修改 ADMIN_PASSWORD
+cp .env.example .env        # 可选：用 ADMIN_PASSWORD 指定首次初始化的访问密码
 docker compose up -d --build
 ```
 
 部署完成后在浏览器打开：
 
 - **前台听书页**：`http://<你的NAS_IP>:8080`
-- **后台管理入口**：`http://<你的NAS_IP>:8080/admin`（使用 `.env` 中设置的 `ADMIN_PASSWORD` 登录）
+- **后台管理入口**：`http://<你的NAS_IP>:8080/admin`（初始密码为 `.env` 的 `ADMIN_PASSWORD`，未设置则是默认密码 `listenbook`；登录后可在「系统设置 → 访问控制」修改或关闭）
 - **后端 API**：`http://<你的NAS_IP>:3002/api`
 
 > **说明**：`backend/Dockerfile` 已内置 `poppler-utils`，部署后即可直接使用 PDF 上传解析；若需要使用豆包「浏览器扫码登录」功能，可在 `.env` 启用 `BROWSER_QR_URL=http://browser-login:8099` 并用下方命令带上 Playwright sidecar 启动：
@@ -210,7 +210,7 @@ docker compose up -d --build
 - `next_chapter`：切换到同一绘本的下一集或上一集
 - `update_play_progress`：保存当前章节播放秒数进度
 
-> **可选鉴权与安全**：在「系统设置 → MCP 专用 Token」可一键生成或清空访问令牌（也可通过环境变量 `MCP_TOKEN` 兜底）。留空时 `/mcp` 与 `/api/open/*` 免鉴权只读；配置后须携带 `Authorization: Bearer <token>`、`X-MCP-Token: <token>` 或 `?token=<token>`，且与后台 `ADMIN_PASSWORD` 严格隔离。`resources/read` 仅读取本地已入库绘本音频，拒绝外链与路径穿越。
+> **可选鉴权与安全**：在「系统设置 → MCP 专用 Token」可一键生成或清空访问令牌（也可通过环境变量 `MCP_TOKEN` 兜底）。留空时 `/mcp` 与 `/api/open/*` 免鉴权只读；配置后须携带 `Authorization: Bearer <token>`、`X-MCP-Token: <token>` 或 `?token=<token>`，且与后台访问密码严格隔离。`resources/read` 仅读取本地已入库绘本音频，拒绝外链与路径穿越。
 
 ---
 
@@ -222,7 +222,8 @@ docker compose up -d --build
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
-| `ADMIN_PASSWORD` | 建议 | 后台管理密码；留空时每次启动会生成随机密码并打印到日志 |
+| `ADMIN_PASSWORD` | 否 | 后台访问密码的「首次初始化」值；留空则初始密码为默认的 `listenbook`。之后请在「系统设置 → 访问控制」修改或关闭，环境变量不会覆盖后台已保存的密码 |
+| `ACCESS_PASSWORD_RESET` | 否 | 设为 `1` 启动一次，把访问密码重置为默认密码 `listenbook`（忘记密码时用） |
 | `MIMO_API_KEY` | 否 | MiMo TTS API Key 的环境变量兜底；推荐直接在页面里填写 |
 | `DOUBAO_COOKIE` | 否 | 豆包网页登录 Cookie 兜底；页面扫码或粘贴后会持久化到 `data/doubao_cookie.txt` |
 | `CORS_ORIGINS` | 否 | 允许的跨域来源（逗号分隔），配置公网反向代理域名时建议显式填写 |
@@ -256,7 +257,8 @@ tar -czf listenbook-data-$(date +%Y%m%d).tar.gz ./data
 
 ### 鉴权与安全机制
 
-- **会话令牌**：`POST /api/auth` 用管理密码换取 30 天有效的 HMAC 会话令牌（改密码即全量失效），支持 `POST /api/auth/renew` 续期。
+- **访问密码**：存于 SQLite `settings` 表（bcrypt 哈希，不落明文），可在「系统设置 → 访问控制」修改或关闭；关闭后后台接口免登录，适合 Electron 桌面端/局域网自用，公网部署请保持开启。
+- **会话令牌**：`POST /api/auth` 用访问密码换取 30 天有效的 HMAC 会话令牌（改密码、开关访问密码都会让旧令牌全量失效），支持 `POST /api/auth/renew` 续期；`GET /api/auth/status` 公开返回是否需要登录，供前端决定是否弹登录页。
 - **防护策略**：同一 IP 1 分钟登录失败 5 次锁定 5 分钟；上传接口校验扩展名白名单 + 文件头魔数 + 大小上限（封面 10MB / 音频 500MB / PDF 60MB）；SQLite 开启 WAL 与 `busy_timeout`。
 - **公网部署建议**：建议在反向代理层开启 HTTPS，并按需限制 `/admin` 来源访问。
 

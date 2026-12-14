@@ -8,19 +8,28 @@
           </svg>
         </div>
         <h1 class="text-2xl font-semibold tracking-[-0.02em] text-strong mb-1.5">后台管理</h1>
-        <p class="text-sm text-muted">输入管理员密码以继续</p>
+        <p class="text-sm text-muted">输入访问密码以继续</p>
+      </div>
+
+      <div
+        v-if="accessState.isDefault"
+        class="mb-5 rounded-[12px] bg-warning/10 border border-warning/30 px-3.5 py-2.5 text-xs text-strong2 leading-relaxed"
+      >
+        首次使用默认访问密码
+        <code class="font-mono font-semibold text-strong">{{ accessState.defaultPassword || 'listenbook' }}</code>
+        ；登录后可在「系统设置 → 访问控制」修改或关闭访问密码。
       </div>
 
       <form @submit.prevent="handleLogin" class="space-y-5">
         <div>
-          <label class="block text-xs font-medium text-strong2 mb-1.5">管理密码</label>
+          <label class="block text-xs font-medium text-strong2 mb-1.5">访问密码</label>
           <input
             v-model="password"
             type="password"
             required
             autocomplete="current-password"
             class="apple-input"
-            placeholder="请输入管理密码"
+            placeholder="请输入访问密码"
           />
         </div>
 
@@ -53,6 +62,7 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '../services/api'
+import { accessState } from '../stores/access'
 
 const router = useRouter()
 const route = useRoute()

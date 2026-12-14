@@ -14,7 +14,7 @@
         </button>
         <div class="min-w-0">
           <h1 class="text-2xl sm:text-3xl font-semibold tracking-[-0.025em] text-strong">系统设置</h1>
-          <p class="text-xs sm:text-sm text-muted mt-0.5">站点品牌、语音合成与讲读大模型配置（保存后立即生效）</p>
+          <p class="text-xs sm:text-sm text-muted mt-0.5">访问控制、站点品牌、语音合成与讲读大模型配置（保存后立即生效）</p>
         </div>
       </div>
 
@@ -23,6 +23,106 @@
       </div>
 
       <div v-else class="space-y-5 sm:space-y-6">
+        <!-- 访问控制 -->
+        <section class="apple-card p-5 sm:p-7 space-y-5">
+          <div>
+            <h2 class="text-lg font-semibold text-strong">访问控制</h2>
+            <p class="text-xs sm:text-sm text-muted mt-1 leading-relaxed">
+              访问密码用于保护后台管理页。站点只在本地运行（Electron 桌面端）或仅局域网自用时，可以关闭密码直接进入后台；重新开启时必须设置新密码。
+            </p>
+          </div>
+
+          <div class="p-3.5 bg-surface2/70 rounded-[14px] border border-edge/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="min-w-0 space-y-1">
+              <div class="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+                <span class="font-medium text-strong2">当前状态：</span>
+                <span class="inline-flex items-center gap-1.5 font-medium" :class="accessEnabled ? 'text-success' : 'text-warning'">
+                  <span class="w-2 h-2 rounded-full" :class="accessEnabled ? 'bg-success' : 'bg-warning'"></span>
+                  {{ accessEnabled ? (settings.access_password_is_default ? '已开启（默认密码）' : '已开启（自定义密码）') : '已关闭（后台免登录）' }}
+                </span>
+                <span v-if="accessEnabled && settings.access_password_is_default" class="text-xs text-warning">
+                  · 默认密码 {{ settings.access_password_default || 'listenbook' }} 人人皆知，建议立即修改
+                </span>
+              </div>
+              <p class="text-xs text-muted leading-snug">
+                {{ accessEnabled
+                  ? '修改密码后，其它设备或浏览器上的旧登录会立即失效（当前页面会自动续上新登录）。'
+                  : '关闭后任何能访问本站的人都能进入后台，请只在不需要暴露公网时使用。' }}
+              </p>
+            </div>
+            <div class="flex items-center gap-2.5 shrink-0">
+              <span class="text-xs text-muted">{{ access.enabled ? '开启中' : '已关闭' }}</span>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="access.enabled"
+                @click="toggleAccess"
+                class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus:ring-4 focus:ring-accent/15"
+                :class="access.enabled ? 'bg-success' : 'bg-surface3'"
+                aria-label="切换访问密码"
+              >
+                <span
+                  class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition duration-200"
+                  :class="access.enabled ? 'translate-x-5' : 'translate-x-0'"
+                ></span>
+              </button>
+            </div>
+          </div>
+
+          <div v-if="access.enabled || accessEnabled" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div v-if="accessEnabled">
+              <label class="block text-xs font-medium text-strong2 mb-1.5">当前访问密码 *</label>
+              <input
+                v-model="access.currentPassword"
+                type="password"
+                autocomplete="current-password"
+                class="apple-input"
+                placeholder="修改或关闭前需要验证"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-strong2 mb-1.5">
+                新访问密码{{ accessEnabled ? '（可选）' : ' *' }}
+              </label>
+              <input
+                v-model="access.newPassword"
+                type="password"
+                autocomplete="new-password"
+                class="apple-input"
+                :placeholder="accessEnabled ? '留空表示不改密码' : '开启访问密码必须设置'"
+              />
+            </div>
+            <div v-if="access.newPassword" class="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-strong2 mb-1.5">确认新密码 *</label>
+                <input
+                  v-model="access.confirmPassword"
+                  type="password"
+                  autocomplete="new-password"
+                  class="apple-input"
+                  placeholder="再输入一次新密码"
+                />
+              </div>
+              <p class="text-xs text-muted self-end leading-relaxed">
+                至少 4 位。密码只保存哈希，忘记后可用环境变量
+                <code class="font-mono">ACCESS_PASSWORD_RESET=1</code> 重置为默认密码。
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 pt-4 border-t border-edge/45">
+            <button
+              @click="saveAccess"
+              :disabled="savingAccess || !accessDirty"
+              class="apple-btn-primary"
+            >
+              {{ savingAccess ? '保存中…' : '保存访问设置' }}
+            </button>
+            <span v-if="!accessDirty" class="text-xs text-muted">切换开关或填写新密码后可保存</span>
+            <span v-if="accessMsg" :class="msgClass(accessOk)" class="break-words">{{ accessMsg }}</span>
+          </div>
+        </section>
+
         <!-- 站点品牌 -->
         <section class="apple-card p-5 sm:p-7 space-y-5">
           <div>
@@ -581,12 +681,23 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import Layout from '../components/Layout.vue'
 import api from '../services/api'
 import { setSite } from '../stores/site'
+import { applyAccessStatus } from '../stores/access'
 
 const loading = ref(true)
 const settings = ref({})
 const brand = reactive({ name: '', subtitle: '' })
 const mimoKeyInput = ref('')
 const llm = reactive({ endpoint: '', model: '', apiKey: '', prompt: '', vision: true, maxPages: 20 })
+
+// 访问控制：开关 + 当前密码 + 新密码
+const access = reactive({ enabled: true, currentPassword: '', newPassword: '', confirmPassword: '' })
+const savingAccess = ref(false)
+const accessMsg = ref('')
+const accessOk = ref(true)
+const accessEnabled = computed(() => settings.value.access_password_enabled !== false)
+const accessDirty = computed(
+  () => access.enabled !== accessEnabled.value || !!access.newPassword
+)
 
 const savingBrand = ref(false)
 const brandMsg = ref('')
@@ -679,6 +790,7 @@ const applySettings = (data) => {
   llm.vision = !!data.llm_vision
   llm.maxPages = data.llm_max_pages || 20
   mcpForm.publicBaseURL = data.mcp_public_base_url || ''
+  access.enabled = data.access_password_enabled !== false
   setSite({ name: data.site_name, subtitle: data.site_subtitle, logo: data.site_logo })
 }
 
@@ -691,6 +803,75 @@ const loadSettings = async () => {
     alert('加载设置失败: ' + (err.response?.data?.error || err.message))
   } finally {
     loading.value = false
+  }
+}
+
+const toggleAccess = () => {
+  if (access.enabled) {
+    if (!confirm('关闭访问密码后，任何能访问本站的人都可以直接进入后台。确定关闭？')) return
+  }
+  access.enabled = !access.enabled
+}
+
+const saveAccess = async () => {
+  accessMsg.value = ''
+  if (access.enabled && accessEnabled.value && !access.currentPassword) {
+    accessOk.value = false
+    accessMsg.value = '请先输入当前访问密码'
+    return
+  }
+  if (access.enabled && !accessEnabled.value && !access.newPassword) {
+    accessOk.value = false
+    accessMsg.value = '开启访问密码需要先设置一个新密码'
+    return
+  }
+  if (access.newPassword) {
+    if (access.newPassword.length < 4) {
+      accessOk.value = false
+      accessMsg.value = '新访问密码至少 4 位'
+      return
+    }
+    if (access.newPassword !== access.confirmPassword) {
+      accessOk.value = false
+      accessMsg.value = '两次输入的新密码不一致'
+      return
+    }
+  }
+
+  savingAccess.value = true
+  try {
+    const payload = { enabled: access.enabled }
+    if (access.currentPassword) payload.current_password = access.currentPassword
+    if (access.newPassword) payload.new_password = access.newPassword
+
+    const res = await api.updateAccessPassword(payload)
+    const data = res.data || {}
+    if (data.token) localStorage.setItem('auth_token', data.token)
+    settings.value = {
+      ...settings.value,
+      access_password_enabled: data.password_required !== false,
+      access_password_is_default: !!data.password_is_default,
+      access_password_default: data.default_password || settings.value.access_password_default
+    }
+    applyAccessStatus(data)
+    access.enabled = data.password_required !== false
+    access.currentPassword = ''
+    access.newPassword = ''
+    access.confirmPassword = ''
+    accessOk.value = true
+    if (!data.password_required) {
+      accessMsg.value = '访问密码已关闭，后台不再需要登录'
+    } else if (data.password_is_default) {
+      accessMsg.value = '已保存：当前仍是默认密码，建议尽快修改'
+    } else {
+      accessMsg.value = '访问密码已更新，旧登录已失效'
+    }
+  } catch (err) {
+    accessOk.value = false
+    accessMsg.value = err.response?.data?.error || '保存失败'
+  } finally {
+    savingAccess.value = false
+    setTimeout(() => { accessMsg.value = '' }, 6000)
   }
 }
 

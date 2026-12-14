@@ -4,10 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,22 +44,9 @@ var db *gorm.DB
 // taskDBMu 串行化 TTS 任务相关的 SQLite 写入（多线程合成时避免 SQLITE_BUSY）
 var taskDBMu sync.Mutex
 
-// AdminPassword 管理密码：读取环境变量 ADMIN_PASSWORD；未设置时每次启动生成随机密码并打印到日志。
-// 正式部署必须通过环境变量设置强密码，否则重启后旧会话失效。
-var AdminPassword = resolveAdminPassword()
-
-func resolveAdminPassword() string {
-	if v := os.Getenv("ADMIN_PASSWORD"); v != "" {
-		return v
-	}
-	b := make([]byte, 12)
-	if _, err := rand.Read(b); err != nil {
-		log.Fatal("ADMIN_PASSWORD 未设置且随机密码生成失败，请通过环境变量提供密码")
-	}
-	pwd := hex.EncodeToString(b)
-	log.Printf("WARNING: 未设置 ADMIN_PASSWORD 环境变量，本次启动随机生成管理密码: %s（重启即失效，正式部署请设置 ADMIN_PASSWORD）", pwd)
-	return pwd
-}
+// 访问密码（管理密码）已迁移到数据库：见 access_password.go。
+// 首次启动按「ADMIN_PASSWORD 环境变量 > 默认密码 listenbook」初始化，
+// 之后在后台「系统设置 → 访问控制」里修改或关闭，环境变量不再覆盖已保存的密码。
 
 // dataDir 运行时数据根目录（数据库/音频/封面/品牌图/Cookie）。
 // 默认 ./data 与 Docker、本地开发行为完全一致；桌面端用 DATA_DIR 指向应用用户目录。
@@ -346,6 +331,7 @@ func main() {
 	ensureDefaultCover()
 	initDB()
 	loadSettings()
+	initAccessPassword()
 	xiaozhiBridge.Start()
 	defer xiaozhiBridge.Stop()
 	initDoubaoTTS()
@@ -398,6 +384,9 @@ func main() {
 
 		api.POST("/auth", authHandler)
 		api.POST("/auth/renew", authMiddleware, tokenRenewHandler)
+		// 访问控制：状态公开（前端决定是否弹登录页），修改/开关需已登录（关闭状态下本机可直接改）
+		api.GET("/auth/status", accessStatusHandler)
+		api.POST("/auth/access-password", authMiddleware, accessPasswordUpdateHandler)
 
 		albums := api.Group("/albums")
 		{

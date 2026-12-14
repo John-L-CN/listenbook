@@ -131,9 +131,8 @@ func TestAudioContentType(t *testing.T) {
 }
 
 func TestSignAndVerifySessionToken(t *testing.T) {
-	old := AdminPassword
-	AdminPassword = "unit-test-password"
-	defer func() { AdminPassword = old }()
+	restoreSettingsCache(t)
+	setTestAccessPassword(t, "unit-test-password")
 
 	now := time.Now()
 	token, exp := signSessionToken(now)
@@ -150,16 +149,15 @@ func TestSignAndVerifySessionToken(t *testing.T) {
 		t.Fatalf("被篡改的令牌不应通过校验")
 	}
 
-	AdminPassword = "another-password"
+	setTestAccessPassword(t, "another-password")
 	if verifySessionToken(token, now) {
 		t.Fatalf("密码变更后旧令牌应立即失效")
 	}
 }
 
 func TestAuthorizeRequestAcceptsPasswordForCompat(t *testing.T) {
-	old := AdminPassword
-	AdminPassword = "compat-password"
-	defer func() { AdminPassword = old }()
+	restoreSettingsCache(t)
+	setTestAccessPassword(t, "compat-password")
 
 	if !authorizeRequest("compat-password") {
 		t.Fatalf("兼容模式应接受管理密码作为凭证（sidecar/脚本）")

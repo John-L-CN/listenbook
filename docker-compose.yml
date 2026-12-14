@@ -10,6 +10,7 @@ services:
     restart: unless-stopped
     environment:
       - GIN_MODE=${GIN_MODE:-release}
+      # 仅用于首次初始化后台访问密码；之后在「系统设置 → 访问控制」里修改/关闭
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - MIMO_API_KEY=${MIMO_API_KEY:-}
       - DOUBAO_COOKIE=${DOUBAO_COOKIE:-}
@@ -52,6 +53,7 @@ services:
     environment:
       - PORT=8099
       - BACKEND_URL=http://backend:3000
+      # sidecar 用当前访问密码登录后端；在后台改过密码后要同步这里
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - HEADLESS=${BROWSER_LOGIN_HEADLESS:-1}
     restart: unless-stopped

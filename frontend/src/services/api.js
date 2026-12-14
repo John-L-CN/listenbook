@@ -72,6 +72,14 @@ export default {
     return api.post('/auth', { password })
   },
 
+  // 访问控制：是否需要登录（公开接口）、修改/开启/关闭访问密码（需已登录）
+  getAccessStatus() {
+    return api.get('/auth/status')
+  },
+  updateAccessPassword(payload) {
+    return api.post('/auth/access-password', payload)
+  },
+
   getAlbums() {
     return api.get('/albums')
   },

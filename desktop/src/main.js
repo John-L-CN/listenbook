@@ -10,7 +10,6 @@ const path = require('node:path')
 const fs = require('node:fs')
 const net = require('node:net')
 const http = require('node:http')
-const crypto = require('node:crypto')
 const { spawn } = require('node:child_process')
 
 // 允许把用户数据放到自定义目录（便携版/自动化测试用），必须在 app ready 前设置
@@ -34,7 +33,6 @@ let quitting = false
 const appRoot = () => app.getPath('userData')
 const dataDir = () => path.join(appRoot(), 'data')
 const logsDir = () => path.join(appRoot(), 'logs')
-const passwordFile = () => path.join(appRoot(), 'admin-password.txt')
 
 // 打包后资源在 process.resourcesPath；开发态用 scripts/build.mjs 生成的 .stage
 function resourceRoot() {
@@ -49,18 +47,6 @@ function webDir() {
 }
 function bundledBinDir() {
   return path.join(resourceRoot(), 'bin')
-}
-
-// ---------- 密码 ----------
-
-function ensureAdminPassword() {
-  try {
-    const saved = fs.readFileSync(passwordFile(), 'utf8').trim()
-    if (saved) return saved
-  } catch { /* 首次启动 */ }
-  const pwd = crypto.randomBytes(15).toString('base64url')
-  fs.writeFileSync(passwordFile(), pwd + '\n', { mode: 0o600 })
-  return pwd
 }
 
 // ---------- 端口 ----------
@@ -143,7 +129,6 @@ async function startBackend() {
     LISTEN_ADDR: '127.0.0.1',
     DATA_DIR: dataDir(),
     STATIC_DIR: webDir(),
-    ADMIN_PASSWORD: ensureAdminPassword(),
     GIN_MODE: 'release',
     // 桌面端不跑 Playwright sidecar：扫码入口隐藏，改用页面内 HTTP 扫码/手动粘贴
     BROWSER_QR_URL: '',
@@ -289,12 +274,12 @@ function buildMenu() {
       label: '帮助',
       submenu: [
         {
-          label: '管理密码在哪里？',
+          label: '访问密码在哪里设置？',
           click: () => dialog.showMessageBox(mainWindow, {
             type: 'info',
-            title: '管理密码',
-            message: '首次启动时已自动生成管理密码并保存在本机。',
-            detail: `${passwordFile()}\n\n登录后台时使用该密码；想自己设定密码，可直接编辑这个文件后重启应用。`,
+            title: '访问密码',
+            message: '首次启动的默认访问密码是 listenbook。',
+            detail: '登录后可在「系统设置 → 访问控制」里修改密码，也可以直接关闭访问密码——桌面端只在本机运行，关闭后打开就是后台。\n\n忘记密码时，退出应用后在终端用环境变量 ACCESS_PASSWORD_RESET=1 启动一次即可重置为默认密码。',
             buttons: ['好']
           })
         },
@@ -408,7 +393,7 @@ ipcMain.handle('listenbook:info', () => ({
 }))
 
 ipcMain.handle('listenbook:open-path', (_e, target) => {
-  const map = { data: dataDir(), logs: logsDir(), password: passwordFile() }
+  const map = { data: dataDir(), logs: logsDir() }
   const resolved = map[target]
   if (!resolved) return false
   shell.openPath(resolved)

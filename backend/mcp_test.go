@@ -42,7 +42,6 @@ func setupMCPTestEnv(t *testing.T) mcpTestEnv {
 	origDB := db
 	origAudioDir := audioDataDir
 	origDataDir := dataDir
-	origAdminPW := AdminPassword
 
 	settingsMu.Lock()
 	origCache := make(map[string]string, len(settingsCache))
@@ -75,7 +74,6 @@ func setupMCPTestEnv(t *testing.T) mcpTestEnv {
 	db = testDB
 	dataDir = tmpDir
 	audioDataDir = testAudioDir
-	AdminPassword = "admin-unit-test-password"
 
 	t.Setenv("MCP_TOKEN", "")
 	t.Setenv("PUBLIC_BASE_URL", "")
@@ -87,7 +85,6 @@ func setupMCPTestEnv(t *testing.T) mcpTestEnv {
 		db = origDB
 		audioDataDir = origAudioDir
 		dataDir = origDataDir
-		AdminPassword = origAdminPW
 		settingsMu.Lock()
 		settingsCache = origCache
 		settingsMu.Unlock()
@@ -482,7 +479,7 @@ func TestMCPTokenAuthAndHTTP(t *testing.T) {
 		t.Fatalf("免鉴权时应返回 200，实际 %d", w.Code)
 	}
 
-	// 配置 mcp_token 后严格鉴权且与 AdminPassword 隔离
+	// 配置 mcp_token 后严格鉴权且与后台访问密码隔离
 	const testMCPToken = "lb-mcp-unit-test-token-value"
 	if err := setSetting(keyMCPToken, testMCPToken); err != nil {
 		t.Fatal(err)
@@ -504,7 +501,7 @@ func TestMCPTokenAuthAndHTTP(t *testing.T) {
 
 	checkCode(http.MethodGet, "/api/open/books", nil, nil, http.StatusUnauthorized)
 	checkCode(http.MethodGet, "/api/open/books", map[string]string{"Authorization": "Bearer wrong-token"}, nil, http.StatusUnauthorized)
-	checkCode(http.MethodGet, "/api/open/books", map[string]string{"Authorization": "Bearer " + AdminPassword}, nil, http.StatusUnauthorized)
+	checkCode(http.MethodGet, "/api/open/books", map[string]string{"Authorization": "Bearer admin-unit-test-password"}, nil, http.StatusUnauthorized)
 
 	checkCode(http.MethodGet, "/api/open/books", map[string]string{"Authorization": "Bearer " + testMCPToken}, nil, http.StatusOK)
 	checkCode(http.MethodGet, "/api/open/books", map[string]string{"X-MCP-Token": testMCPToken}, nil, http.StatusOK)

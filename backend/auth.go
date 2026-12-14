@@ -3,17 +3,19 @@ package main
 // 鉴权与访问控制
 //
 // 设计要点：
-//   1. 浏览器不再持有管理密码：登录成功后签发 HMAC 会话令牌（<exp>.<sig>），
-//      签名密钥是 ADMIN_PASSWORD，令牌里不出现密码明文，且到期自动失效。
-//   2. 兼容旧调用方（browser-login sidecar、curl 脚本）：仍接受直接把管理密码
-//      当作 Bearer Token，比较使用常量时间算法，避免时序侧信道。
-//   3. 登录限流按客户端 IP 计数，IP 取自 gin 的 ClientIP（仅在受信反代下信任
+//   1. 浏览器不再持有访问密码：登录成功后签发 HMAC 会话令牌（<exp>.<sig>），
+//      签名密钥由「访问密码哈希 + 版本号」派生（见 access_password.go），令牌里
+//      不出现密码明文，改密码/开关访问密码后旧令牌立即失效。
+//   2. 兼容旧调用方（browser-login sidecar、curl 脚本）：仍接受直接把访问密码
+//      当作 Bearer Token，比较使用 bcrypt，避免时序侧信道。
+//   3. 访问密码可以在「系统设置 → 访问控制」关闭：关闭后后台接口直接放行（本机/桌面端），
+//      适合不对公网暴露的部署。
+//   4. 登录限流按客户端 IP 计数，IP 取自 gin 的 ClientIP（仅在受信反代下信任
 //      X-Forwarded-For），避免伪造 XFF 绕过锁定。
 
 import (
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
 	"log"
@@ -43,7 +45,7 @@ const tokenPayloadPrefix = "listenbook.v1"
 // signSessionToken 生成会话令牌：<exp>.<hex(hmac)>，返回令牌与过期时间戳
 func signSessionToken(now time.Time) (string, int64) {
 	exp := now.Add(tokenTTL).Unix()
-	mac := hmac.New(sha256.New, []byte(AdminPassword))
+	mac := hmac.New(sha256.New, sessionSigningKey())
 	fmt.Fprintf(mac, "%s.%d", tokenPayloadPrefix, exp)
 	return strconv.FormatInt(exp, 10) + "." + hex.EncodeToString(mac.Sum(nil)), exp
 }
@@ -62,14 +64,9 @@ func verifySessionToken(token string, now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	mac := hmac.New(sha256.New, []byte(AdminPassword))
+	mac := hmac.New(sha256.New, sessionSigningKey())
 	fmt.Fprintf(mac, "%s.%d", tokenPayloadPrefix, exp)
 	return hmac.Equal(mac.Sum(nil), want)
-}
-
-// passwordMatches 常量时间比较管理密码
-func passwordMatches(pw string) bool {
-	return subtle.ConstantTimeCompare([]byte(pw), []byte(AdminPassword)) == 1
 }
 
 // extractBearer 取出 Authorization 中的凭证（大小写不敏感，允许缺少 Bearer 前缀）
@@ -84,18 +81,25 @@ func extractBearer(c *gin.Context) string {
 	return h
 }
 
-// authorizeRequest 判断凭证是否有效：会话令牌或（兼容）管理密码
+// authorizeRequest 判断凭证是否有效：关闭访问密码时直接放行，否则校验会话令牌或访问密码
 func authorizeRequest(token string) bool {
+	if !accessPasswordRequired() {
+		return true
+	}
 	if token == "" {
 		return false
 	}
 	if verifySessionToken(token, time.Now()) {
 		return true
 	}
-	return passwordMatches(token)
+	return verifyAccessPassword(token)
 }
 
 func authMiddleware(c *gin.Context) {
+	if !accessPasswordRequired() {
+		c.Next()
+		return
+	}
 	token := extractBearer(c)
 	if token == "" {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Authorization header required"})
@@ -206,10 +210,23 @@ func clientIP(c *gin.Context) string {
 
 func authHandler(c *gin.Context) {
 	var req struct {
-		Password string `json:"password" binding:"required"`
+		Password string `json:"password"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "password 不能为空"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "参数解析失败: " + err.Error()})
+		return
+	}
+
+	// 访问密码已关闭：后台本机自用，直接发一枚令牌（也兼容 browser-login sidecar 的取 token 流程）
+	if !accessPasswordRequired() {
+		token, exp := signSessionToken(time.Now())
+		c.JSON(http.StatusOK, gin.H{
+			"success":           true,
+			"token":             token,
+			"expires_at":        exp,
+			"expires_in":        int(tokenTTL.Seconds()),
+			"password_required": false,
+		})
 		return
 	}
 
@@ -226,7 +243,7 @@ func authHandler(c *gin.Context) {
 		return
 	}
 
-	if !passwordMatches(req.Password) {
+	if !verifyAccessPassword(req.Password) {
 		locked, lockFor := recordLoginFail(ip, now)
 		if locked {
 			log.Printf("[Auth] IP %s 登录失败次数过多，已锁定 %v", ip, loginLockDuration)
