@@ -255,9 +255,65 @@ docker compose up -d --build
 tar -czf listenbook-data-$(date +%Y%m%d).tar.gz ./data
 ```
 
+### 访问密码（后台登录）
+
+后台管理页（`/admin`）的登录口令保存在 SQLite 的 `settings` 表中（bcrypt 哈希，不落明文），
+可以在「**系统设置 → 访问控制**」里随时修改或关闭，不需要改 `.env`，也不用重启容器。
+
+**首次登录**
+
+- 数据库里还没有访问密码时，优先用环境变量 `ADMIN_PASSWORD` 作为初始密码；没有设置则用内置默认密码 `listenbook`。
+- 只要还在用默认密码，登录页会直接提示默认密码，设置页的状态栏也会标红提醒尽快修改。
+- 环境变量只负责「第一次初始化」：之后以设置页保存的密码为准，重启容器不会把密码覆盖回去。
+
+**修改 / 关闭**
+
+1. 登录后台，进入「系统设置 → 访问控制」。
+2. **改密码**：输入当前密码 + 新密码（至少 4 位，需二次确认）。保存后其它设备上的旧登录立即失效，当前页面自动换发新登录，不会掉线。
+3. **关闭访问密码**：把开关拨到「已关闭」并输入当前密码确认。关闭后后台接口不再要求登录，适合 Electron 桌面端、只在局域网自用、或前面已有反向代理鉴权的场景。
+4. **重新开启**：把开关拨回「已开启」，必须同时设置一个新密码。
+
+> 关闭访问密码 = 任何能访问到本站端口的人都能直接进入后台。公网暴露时请保持开启。
+
+**桌面端（Electron）**
+
+桌面端只监听 `127.0.0.1`，默认密码同样是 `listenbook`，且不再生成随机密码文件。本机自用可以直接在「访问控制」里关闭密码，之后打开应用就是后台；菜单「帮助 → 访问密码在哪里设置？」也能看到说明。
+
+**忘记密码**
+
+任选一种方式重置为默认密码 `listenbook`，然后登录设置页改成自己的密码：
+
+```bash
+# 方式 A：让服务用「重置」模式启动一次（改完记得删掉这行再启动）
+#   在 docker-compose.yml 的 backend.environment 里临时加：
+#   - ACCESS_PASSWORD_RESET=1
+docker compose up -d backend
+# 然后删掉该环境变量，再次 docker compose up -d backend
+
+# 方式 B：先停服务，清掉数据库里的访问密码记录（宿主机需装 sqlite3）
+docker compose stop backend
+sqlite3 data/listenbook.db "delete from settings where key like 'access_password_%';"
+docker compose up -d backend   # 重启后按「ADMIN_PASSWORD > listenbook」重新初始化
+```
+
+桌面端 / 单文件版：以 `ACCESS_PASSWORD_RESET=1` 作为环境变量启动一次应用即可（Windows 可在启动前 `set ACCESS_PASSWORD_RESET=1`）。
+
+**升级说明**
+
+从旧版本升级时，如果数据库里还没有访问密码，会用现有的 `ADMIN_PASSWORD` 初始化，密码保持不变；从没设置过环境变量的实例，升级后第一次登录密码就是 `listenbook`。
+
+**接口速查**
+
+| 接口 | 方法 | 鉴权 | 说明 |
+|---|---|---|---|
+| `/api/auth` | `POST` | 无 | 用访问密码换取 30 天会话令牌；访问密码已关闭时直接返回令牌 |
+| `/api/auth/status` | `GET` | 无 | 返回 `password_required` / `password_is_default` / `default_password`，前端据此决定是否弹登录页 |
+| `/api/auth/access-password` | `POST` | 需要 | 修改密码或开关访问密码；关闭状态下本机可直接调用，重新开启必须带 `new_password` |
+| `/api/auth/renew` | `POST` | 需要 | 续期会话令牌 |
+
 ### 鉴权与安全机制
 
-- **访问密码**：存于 SQLite `settings` 表（bcrypt 哈希，不落明文），可在「系统设置 → 访问控制」修改或关闭；关闭后后台接口免登录，适合 Electron 桌面端/局域网自用，公网部署请保持开启。
+- **访问密码**：存于 SQLite `settings` 表（bcrypt 哈希，不落明文），可在「系统设置 → 访问控制」修改或关闭，详见上一节 [访问密码（后台登录）](#访问密码后台登录)。
 - **会话令牌**：`POST /api/auth` 用访问密码换取 30 天有效的 HMAC 会话令牌（改密码、开关访问密码都会让旧令牌全量失效），支持 `POST /api/auth/renew` 续期；`GET /api/auth/status` 公开返回是否需要登录，供前端决定是否弹登录页。
 - **防护策略**：同一 IP 1 分钟登录失败 5 次锁定 5 分钟；上传接口校验扩展名白名单 + 文件头魔数 + 大小上限（封面 10MB / 音频 500MB / PDF 60MB）；SQLite 开启 WAL 与 `busy_timeout`。
 - **公网部署建议**：建议在反向代理层开启 HTTPS，并按需限制 `/admin` 来源访问。
