@@ -44,6 +44,12 @@ const (
 	keyMCPToken           = "mcp_token"
 	keyMCPPublicBaseURL   = "mcp_public_base_url"
 	keyXiaozhiMCPEndpoint = "xiaozhi_mcp_endpoint"
+
+	// 访问控制（后台登录口令）：哈希、开关、是否仍是默认密码、失效版本号
+	keyAccessPasswordHash    = "access_password_hash"
+	keyAccessPasswordEnabled = "access_password_enabled"
+	keyAccessPasswordDefault = "access_password_is_default"
+	keyAccessPasswordVersion = "access_password_version"
 )
 
 const (
@@ -90,6 +96,11 @@ func settingsDefaults() map[string]string {
 		keyMCPToken:           "",
 		keyMCPPublicBaseURL:   "",
 		keyXiaozhiMCPEndpoint: "",
+		// 访问密码首次启动由 initAccessPassword 写入哈希；这里先给出开关默认值
+		keyAccessPasswordHash:    "",
+		keyAccessPasswordEnabled: "1",
+		keyAccessPasswordDefault: "0",
+		keyAccessPasswordVersion: "",
 	}
 }
 
@@ -344,6 +355,9 @@ func settingsResponse() gin.H {
 		"xiaozhi_mcp_endpoint_preview": maskURLSecret(xiaozhiEndpoint),
 		"xiaozhi_mcp_endpoint_source":  xiaozhiEndpointSource,
 		"xiaozhi_mcp_status":           xiaozhiBridge.Status(),
+		"access_password_enabled":      accessPasswordRequired(),
+		"access_password_is_default":   accessPasswordIsDefault(),
+		"access_password_default":      defaultAccessPassword,
 		"defaults": gin.H{
 			"site_name":     defaultSiteName,
 			"site_subtitle": defaultSiteSubtitle,

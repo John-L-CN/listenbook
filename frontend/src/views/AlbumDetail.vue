@@ -250,17 +250,17 @@ import Layout from '../components/Layout.vue'
 import AlbumCover from '../components/AlbumCover.vue'
 import api, { parseDownloadFilename, saveBlob } from '../services/api'
 import playerStore from '../stores/player'
+import { accessState, canManage, ensureAccessStatus } from '../stores/access'
 
 const route = useRoute()
 const router = useRouter()
 
-// 是否已登录后台（登录后才显示删除等管理操作）
+// 是否具备后台管理权限：已登录，或后台已关闭访问密码（本机/桌面端自用）
 const isAdmin = computed(() => {
-  try {
-    return !!localStorage.getItem('auth_token')
-  } catch (e) {
-    return false
-  }
+  // 依赖 accessState.required/loaded，保证状态加载完成后重新计算
+  void accessState.required
+  void accessState.loaded
+  return canManage()
 })
 
 const props = defineProps({
@@ -434,6 +434,7 @@ const deleteChapter = async (chapter) => {
 }
 
 onMounted(async () => {
+  ensureAccessStatus()
   const albumId = route.params.id
   if (!albumId) {
     router.push('/')

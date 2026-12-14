@@ -26,14 +26,15 @@ Service Worker 的作用域稳定；音频 Range 请求由 Go 的 `http.ServeFil
 
 ## 数据放在哪
 
-| 平台 | 数据目录（`DATA_DIR`） | 管理密码 |
+| 平台 | 数据目录（`DATA_DIR`） | 访问密码 |
 |---|---|---|
-| Windows | `%APPDATA%\ListenBook\data` | `%APPDATA%\ListenBook\admin-password.txt` |
-| macOS | `~/Library/Application Support/ListenBook/data` | 同目录 `admin-password.txt` |
-| Linux | `~/.config/ListenBook/data` | 同目录 `admin-password.txt` |
+| Windows | `%APPDATA%\ListenBook\data` | 默认 `listenbook`，登录后在「系统设置 → 访问控制」修改/关闭 |
+| macOS | `~/Library/Application Support/ListenBook/data` | 同上 |
+| Linux | `~/.config/ListenBook/data` | 同上 |
 
-- 首次启动自动生成 20 位随机管理密码并写入 `admin-password.txt`（权限 600），
-  菜单「帮助 → 管理密码在哪里？」可直接看到路径；想自定义密码就改这个文件后重启。
+- 首次启动的默认访问密码是 `listenbook`；登录后可在「系统设置 → 访问控制」里改密码，
+  也可以直接关闭访问密码——桌面端只监听 `127.0.0.1`，本机自用可以免登录进后台。
+- 忘记密码：退出应用，在终端用环境变量 `ACCESS_PASSWORD_RESET=1` 启动一次，密码即重置为默认值。
 - 备份 = 复制整个 `data/` 目录（SQLite、音频、封面、品牌图、豆包 Cookie 都在里面）。
 - 迁移到 NAS：把 `data/` 拷到 NAS 上挂载目录，Docker 版直接复用（schema 相同）。
 - 可用环境变量 `LISTENBOOK_USER_DATA` 覆盖用户数据根目录（便携版/U 盘运行/自动化测试）。
