@@ -31,7 +31,8 @@ const goarch = arch === 'arm64' ? 'arm64' : 'amd64'
 
 function run(cmd, argv, opts = {}) {
   console.log(`\n$ ${cmd} ${argv.join(' ')}`)
-  const res = spawnSync(cmd, argv, { stdio: 'inherit', ...opts })
+  const useShell = process.platform === 'win32' && !path.basename(cmd).startsWith('go')
+  const res = spawnSync(cmd, argv, { stdio: 'inherit', shell: useShell, ...opts })
   if (res.status !== 0) {
     console.error(`命令失败（${res.status}）：${cmd} ${argv.join(' ')}`)
     process.exit(res.status ?? 1)
