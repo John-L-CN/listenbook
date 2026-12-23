@@ -165,10 +165,15 @@ wss://ws-samantha.doubao.com/samantha/audio/tts
 | WS 握手 200 且 body 含 `710020202` | Cookie 与 IP 不匹配，需在 NAS 网络环境下重新登录 |
 | 扫码后确认无 Cookie 保存 | 检查后端日志 `[QRLogin] 登录成功` 是否出现、`data/doubao_cookie.txt` 是否可写 |
 
-## 参考
+## 代码来源与出处
 
-- 开源参考：<https://github.com/callmerio/doubao-tts>（WebSocket 直连协议）
-- 旧混淆项目 `DoBao-TTS-Win-v1.0.6/` 已弃用，仅作历史参考（其 `get_qr`/`check_qr` 接口已失效）。
+ListenBook 的豆包 TTS 实现经历了两代来源，当前只保留第二代实现：
+
+1. **早期桥接（已弃用）**：最初通过 HTTP 桥接单独的 **DoBao-TTS-Win v1.0.6** 服务（Windows 打包版，JS 经过混淆）。该工具来自 B 站 UP 主「夜雨扰心弦」；与之对应的上游开源仓库是 [2532316972/DoBao-TTS](https://github.com/2532316972/DoBao-TTS)（ISC License，Copyright (c) 2026 DoBao TTS Service contributors；其 `public/pages/settings.html` 署名 `@夜雨扰心弦`）。早期为排查协议保留过它的混淆副本和反混淆分析产物；后来该方案被整体替换，相关副本与反混淆产物已从版本库移除。旧版 `get_qr` / `check_qr` 扫码登录接口也已失效。
+2. **当前实现（豆包 TTS 直连）**：改用 GitHub 上的 [callmerio/doubao-tts](https://github.com/callmerio/doubao-tts) 作为协议依据，用 Go 改写为 `backend/doubao/tts.go`。核对版本为 commit `a525dd283ca52f4ab92685c9641dd24e6eec7ec2`（2025-11-25）。参考范围为 `doubao_tts.py` 中的 WebSocket 地址、连接参数（`aid` / `version_code` / `pc_version` 等）以及消息与音频事件流程；Go 侧另外扩展了设备参数轮换、重试、转码和 Cookie 管理。原仓库没有 LICENSE 文件，未声明许可证；本项目没有随仓库分发其 Python 源码。
+3. **扫码登录与浏览器 sidecar**：`backend/doubao/qrLogin.go` 和 `browser-login/` 是本项目针对豆包当前 TT Account SDK 4.1.x 的 `get_qrcode` / `check_qrconnect` 接口及 2046 风控自行实现的逻辑，不属于上述 TTS 项目。
+
+完整出处说明与许可证文本见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ## 扫码确认返回 2046（为保证账号安全，暂不支持此操作）
 

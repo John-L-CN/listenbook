@@ -356,6 +356,7 @@ listenbook/
 ├── desktop/                 # Electron 桌面端：内置 Go 后端 + 前端产物（无需 NAS）
 ├── browser-login/           # 可选：Playwright 真实浏览器扫码 sidecar
 ├── docs/                    # 技术细节文档
+├── THIRD_PARTY_NOTICES.md   # 第三方代码与出处说明
 ├── .github/workflows/       # GitHub Actions 桌面端三平台构建流水线
 ├── deploy.sh                # 一键构建部署与三方版本一致性校验脚本
 ├── .env.example             # 环境变量模板
@@ -363,6 +364,12 @@ listenbook/
 ```
 
 </details>
+
+## 第三方代码与出处说明
+
+- **当前豆包 TTS 直连**：`backend/doubao/tts.go` 的 WebSocket 协议实现参考并改写自 [callmerio/doubao-tts](https://github.com/callmerio/doubao-tts)（commit `a525dd283ca52f4ab92685c9641dd24e6eec7ec2`，Python）。该仓库未提供 LICENSE 文件，未声明许可证。扫码登录（`backend/doubao/qrLogin.go`）与浏览器扫码 sidecar（`browser-login/`）是本项目针对当前豆包接口自行实现的逻辑。
+- **早期桥接方案（已弃用）**：项目早期通过 HTTP 桥接 **DoBao-TTS-Win v1.0.6** 调用豆包 TTS；该 Windows 工具来自 B 站 UP 主「夜雨扰心弦」，上游仓库为 [2532316972/DoBao-TTS](https://github.com/2532316972/DoBao-TTS)（ISC License）。后来改用上面的 GitHub 项目重写为 Go 直连，不再使用该桥接方案；旧副本及反混淆分析产物已从版本库移除。
+- 完整出处、版本范围与许可证文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## License
 
