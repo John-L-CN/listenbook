@@ -1,3 +1,7 @@
+// Provenance: the QR-login flow in this file is ListenBook's own implementation
+// for Doubao's TT Account SDK 4.1.x endpoints (get_qrcode / check_qrconnect).
+// It does not come from the old DoBao-TTS-Win bridge or callmerio/doubao-tts.
+
 package doubao
 
 import (

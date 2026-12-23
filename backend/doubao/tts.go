@@ -1,3 +1,16 @@
+// Provenance:
+//   - The Doubao TTS WebSocket protocol (endpoint, connection parameters and
+//     message/event flow) is adapted from callmerio/doubao-tts
+//     (https://github.com/callmerio/doubao-tts, commit a525dd283ca52f4ab92685c9641dd24e6eec7ec2).
+//     That repository declares no license (no LICENSE file).
+//   - The Go rewrite, retries, transcoding and cookie handling are
+//     ListenBook-specific work based on that reference.
+//
+// Earlier versions bridged DoBao-TTS-Win v1.0.6 (from Bilibili creator
+// 夜雨扰心弦; upstream https://github.com/2532316972/DoBao-TTS, ISC License);
+// that bridge has been replaced and is no longer used by this package.
+// See THIRD_PARTY_NOTICES.md for the full attribution.
+
 package doubao
 
 import (
