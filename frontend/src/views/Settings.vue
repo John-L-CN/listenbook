@@ -267,7 +267,7 @@
           <div>
             <h2 class="text-lg font-semibold text-strong">绘本 PDF 讲读大模型</h2>
             <p class="text-xs sm:text-sm text-muted mt-1 leading-relaxed">
-              在 TTS 页上传绘本 PDF 后，由这里的模型生成讲读稿。支持 OpenAI 兼容接口（看图+读字），以及免 API 费用的豆包 / DeepSeek 网页版逆向通道（纯文本讲读）。
+              在 TTS 页上传绘本 PDF 后，由这里的模型生成讲读稿。支持 OpenAI 兼容接口（看图+读字）、豆包网页逆向（直接上传 PDF 附件，服务端读图读字）与 DeepSeek 网页逆向（纯文本讲读）。
             </p>
           </div>
 
@@ -288,8 +288,11 @@
                 <span class="block text-xs text-muted mt-1 leading-snug">{{ opt.desc }}</span>
               </button>
             </div>
-            <p class="text-xs text-warning mt-2 leading-relaxed" v-if="llm.provider !== 'openai'">
-              网页逆向接口每次会在对应网页账号侧栏新建一条会话，且不保证可用性；仅传文本，不上传 PDF 页面图片。
+            <p class="text-xs text-muted mt-2 leading-relaxed" v-if="llm.provider === 'doubao_web'">
+              豆包渠道讲读 PDF 时会直接把 PDF 作为附件上传给豆包解析（服务端同时读文字和图画，纯图画无文字层绘本也能讲）；每次会在你的豆包网页账号侧栏新建一条会话。
+            </p>
+            <p class="text-xs text-warning mt-2 leading-relaxed" v-if="llm.provider === 'deepseek_web'">
+              DeepSeek 网页逆向仅传提取文本、不上传 PDF 文件或页面图片，每次会在网页账号侧栏新建一条会话，且不保证可用性。
             </p>
           </div>
 
@@ -342,7 +345,7 @@
                 </select>
               </div>
               <div class="p-3.5 bg-surface2/60 rounded-[14px] border border-edge/40 text-xs text-muted leading-relaxed self-end">
-                模型映射底层 <code class="font-mono text-strong">model_item_key</code>；选 <code class="font-mono text-strong">doubao-think</code> 可开启深度思考。
+                模型映射底层 <code class="font-mono text-strong">model_item_key</code>；选 <code class="font-mono text-strong">doubao-think</code> 可开启深度思考。讲读时直接上传 PDF 附件，无需本地抽字。
               </div>
             </div>
 

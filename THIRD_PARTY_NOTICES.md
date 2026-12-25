@@ -78,6 +78,78 @@ SOFTWARE.
   - `docs/03-tool-calling-and-integration.md` → 参考多轮/角色扁平化为单段 prompt 的标签格式（`backend/pdfstory.go` 的 `buildReversePrompt`）。
 - 修改说明：按 MIT 许可改写为 Go，新增 `context` 超时取消、`bufio.Reader` 超长行读取、非 SSE 错误体兜底解析、快照帧显式正文块提取，以及指向本地 `httptest` 的 `BaseURL` 测试注入点。
 
+### 豆包 PDF / 文档附件上传（2026-12-25 新增）
+
+- 直接来源：`John-L-CN/llm-web-reverse`（MIT License, Copyright (c) 2026 John-L-CN），校准提交 `ce83dffefbbeb8b8defb7c4a7618906694750812`，文件 `docs/05-doubao-pdf-upload.md` 与 `examples/doubao_file_upload.py` → 移植为 `backend/llmreverse/upload.go` 并扩展 `doubao.go`。
+- 该协议与实现的上游协议参考来源（独立 Go 实现，未复制其源码；版权与许可证声明保留如下）：
+  - `WeeZHnMin/nibchat`（MIT License，`Copyright (c) 2026 WeeZHnMin`，commit `4475573a8119b7c83a2140439c2dd53270f05dc9`）—— 五步链路、三套编号与 `pre_handle` 字段结构参考。MIT 全文与上文 John-L-CN 的 MIT 文本相同。
+  - `iJetLi/dsh-providers-hub`（MIT License，`Copyright (c) 2026 Jet`，commit `124dd7e399b37aec96ee820786981f2fb1272c7d`）—— SigV4 请求头处理与上传主机后缀白名单思路参考。MIT 全文与上文相同。
+  - `sanshidi/doubao-web-mcp`（Apache-2.0，`Copyright 2026 sanshidi`，commit `c8f2c15532709469f7c1fb8ac077ea5b9a9f94a6`）及上游 `doubao2api`（Apache-2.0，`Copyright the doubao2api contributors`，commit `a33787d5421ec8bf4b9c6cab0be24e95e4433486`）—— ImageX 流程字段与扩展名对照（Apache License 2.0 全文见 <https://www.apache.org/licenses/LICENSE-2.0> 及 `llm-web-reverse/THIRD_PARTY_NOTICES.md` 收录原文）。
+  - 上游 `sanshidi/doubao-web-mcp` 的 NOTICE 原文照录如下（按 Apache-2.0 第 4(d) 条保留）：
+
+```text
+# NOTICE
+
+doubao-web-mcp
+Copyright 2026 sanshidi
+
+本项目包含来自 doubao2api 项目的衍生代码，特此声明：
+
+  doubao2api
+  https://github.com/SeiShonagon520/doubao2api
+  Copyright the doubao2api contributors
+  Licensed under the Apache License, Version 2.0 (见本仓库 LICENSE 文件)
+
+## 衍生文件：doubao_client.py
+
+该文件是 doubao2api 中 `doubao2api/client.py` 的 vendored 副本，并经过以下修改：
+
+1. **修复** `upload_image` 中 `file_info` 未定义导致的 `NameError`（改为 `file_info = file_urls[0]`）。
+2. **内联相对导入**：`CHROMIUM_BUILD`、`iter_sse_events`、`resolve_memory_type` 三个依赖改为文件内直接定义，使 `doubao_client.py` 可作为独立模块运行，无需 doubao2api 包结构。
+3. **新增签名器能力（2026-10-19 已默认停用）**：新增 `_signed_url()` 方法与 `_XSigner` 类。`_XSigner` 常驻一个 headless Chromium 页面，通过 `evaluate()` 调用豆包页面内的 `window.bdms.frontierSign(query_string)` 生成 `X-Bogus` 签名。
+   **实测结论：加签名反而触发风控** —— 同一账号同一端点，普通对话带签名返回 `710022004`（`shark_admin` 人机验证），免签名正常返回。故 `_signed_url()` 默认走免签名（新增 `force_x_bogus=True` 可强制启用，仅供回滚与对照实验）；`generate_video()` 改用新增的 `_plain_url()`。
+4. **新增视频链路逆向成果（2026-10-19，全链路实测打通）**：
+   - 官方参数来自 `POST /alice/slot/action_bar_v3/get_item_conf`（视频项 `item_id=45337547893174274`）：
+     `video-model` / `video-duration` / `video-ratio`，以及 `reply_message_format = "帮我生成一个视频：%s"`。
+   - `completion_option.launch_stage` 必须为 `2` 才会真正进入生成；`1`/`0` 时 agent 反复追问参数、任务不落地。
+   - 参数必须同时写进 `content.text` 自然语言，否则 agent 回应「时长未指定」并反问。
+   - `completion_option.memory_type` 必须为 `0`（保存云端）：阅后即焚（`2`）的会话不落库，
+     成品推送无处落地，任务孤儿化（线程列表不出现、`query_video_gen_info` 无记录）。
+   - 新增 `_parse_sse_agent_meta()`：豆包 SSE 是**双层转义 JSON**，正则会被转义层挡住，改为逐层 `json.loads` 正规解析。
+   - 新增会话轮询取回：`POST /alice/conversation/latest_messagelist`
+     （`request_list[].conversation_id` 必须传**字符串**）→ 找 `block_type=2074` 的 creations 视频卡片
+     → `video_model.video_list.video_1.main_url`（base64）即 720p 完整 mp4；
+     卡片里的 `download_url` 只能拿到截断文件，仅作兜底。
+   - `VideoGenerationResult` 新增 `conversation_id` / `agent_reply` / `task_id` 字段。
+   - 额度结论：免费体验套餐在扣费环节被拦（「不可用于创作使用」）；有每日免费额度的账号
+     （如 ipone，Seedance 2.0 每日 10 次）可正常出片。详见 README「视频生成协议」章节。
+5. **新增新统一端点协议 chat_ability（2026-10-19，模型选择的关键）**：
+   - 真实前端（PC 网页版 3.41.4）走 `POST /chat/completion`（`aid=497858`，**免签名**），
+     与 samantha 的 skill content 字典是两套协议；模型/比例/时长/风格选择挂在
+     `chat_ability.ability_param` 里（图片 ability_type=3 嵌套包装，视频 ability_type=17 扁平结构）。
+   - 新增方法组：`_new_endpoint_params()` / `_build_ability_payload()` / `_post_ability()` /
+     `_parse_image_ability_sse()` / `_parse_ability_ack()` / `_parse_ability_ack_full()` /
+     `_is_video_confirm_card()` / `_send_ability_followup()` /
+     `_generate_image_ability()` / `_generate_video_ability()`。
+   - 官方模型/风格清单（`IMAGE_MODELS` / `VIDEO_MODELS` / `IMAGE_STYLES` 常量）挖自
+     `POST /alice/slot/action_bar_v3/get_item_conf`（选择器是双层嵌套 JSON，需递归解析）。
+   - 视频是两步流程：提交 → 服务端回「参数确认卡」（界面无按钮，靠文字回复推进）→
+     带会话上下文发「确认」→ 任务真正提交（响应出现 `block_type=10040`
+     thinking_block「视频生成已提交」）。
+   - samantha 旧协议实证：content 被服务端剥成纯文本走 agent 通道，`image-model` /
+     `video-model` 键被丢弃，模型选择无效（请求付费档仍正常出图 = 被忽略）。
+6. **降级** `captcha_handler` 为 no-op（原实现依赖 doubao2api 的浏览器上下文）。
+6. 移除对 doubao2api 会话文件格式的运行期依赖：凭证改由本项目自带的 `login.py` 抓取，
+   写入 `~/.doubao-mcp/accounts.json`（原实现读 `~/.doubao_browser/accounts.json`）。
+
+## 独立文件
+
+`direct_server.py`、`login.py`、`README.md` 为本项目原创。
+
+历史上曾有一个 `server.py`（把本机 doubao2api 的 127.0.0.1:9090 包装成 MCP），
+现已删除——本项目不再以任何形式依赖 doubao2api 运行时。
+```
+
 ### 逆向协议事实参考来源（仅协议字段/算法说明对照，未复制源码）
 
 | 项目 | 仓库地址 | 许可证 | 核对版本 |
