@@ -22,9 +22,8 @@ import (
 )
 
 const (
-	ProviderOpenAI      = "openai"
-	ProviderDoubaoWeb   = "doubao_web"
-	ProviderDeepSeekWeb = "deepseek_web"
+	ProviderOpenAI    = "openai"
+	ProviderDoubaoWeb = "doubao_web"
 
 	DoubaoBaseURL         = "https://www.doubao.com"
 	doubaoBotID           = "7338286299411103781"

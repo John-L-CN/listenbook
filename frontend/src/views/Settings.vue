@@ -267,13 +267,13 @@
           <div>
             <h2 class="text-lg font-semibold text-strong">绘本 PDF 讲读大模型</h2>
             <p class="text-xs sm:text-sm text-muted mt-1 leading-relaxed">
-              在 TTS 页上传绘本 PDF 后，由这里的模型生成讲读稿。支持 OpenAI 兼容接口（看图+读字）、豆包网页逆向（直接上传 PDF 附件，服务端读图读字）与 DeepSeek 网页逆向（纯文本讲读）。
+              在 TTS 页上传绘本 PDF 后，由这里的模型生成讲读稿。支持 OpenAI 兼容接口（看图+读字）与豆包网页逆向（直接上传 PDF 附件，服务端读图读字，默认深度思考）。
             </p>
           </div>
 
           <div>
             <label class="block text-xs font-medium text-strong2 mb-2">模型渠道</label>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 v-for="opt in llmProviderOptions"
                 :key="opt.value"
@@ -290,9 +290,6 @@
             </div>
             <p class="text-xs text-muted mt-2 leading-relaxed" v-if="llm.provider === 'doubao_web'">
               豆包渠道讲读 PDF 时会直接把 PDF 作为附件上传给豆包解析（服务端同时读文字和图画，纯图画无文字层绘本也能讲）；每次会在你的豆包网页账号侧栏新建一条会话。
-            </p>
-            <p class="text-xs text-warning mt-2 leading-relaxed" v-if="llm.provider === 'deepseek_web'">
-              DeepSeek 网页逆向仅传提取文本、不上传 PDF 文件或页面图片，每次会在网页账号侧栏新建一条会话，且不保证可用性。
             </p>
           </div>
 
@@ -387,80 +384,9 @@
           </template>
 
           <!-- DeepSeek 网页版逆向 -->
-          <template v-else-if="llm.provider === 'deepseek_web'">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-              <div class="p-3.5 bg-surface2/70 rounded-[14px] border border-edge/40">
-                <span class="block text-xs font-medium text-strong2">模型</span>
-                <code class="block text-sm font-mono text-strong mt-1">deepseek-web</code>
-                <span class="block text-xs text-muted mt-1">网页版固定 default 模型</span>
-              </div>
-              <div class="space-y-2.5">
-                <div class="flex items-center justify-between gap-3 p-3 bg-surface2/60 rounded-[12px] border border-edge/40">
-                  <div>
-                    <span class="block text-xs font-medium text-strong2">深度思考（thinking_enabled）</span>
-                    <span class="block text-xs text-muted">开启后先推理再作答，耗时更长</span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    :aria-checked="llm.thinking"
-                    @click="llm.thinking = !llm.thinking"
-                    class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors"
-                    :class="llm.thinking ? 'bg-success' : 'bg-surface3'"
-                    aria-label="切换 DeepSeek 深度思考"
-                  >
-                    <span class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition" :class="llm.thinking ? 'translate-x-5' : 'translate-x-0'"></span>
-                  </button>
-                </div>
-                <div class="flex items-center justify-between gap-3 p-3 bg-surface2/60 rounded-[12px] border border-edge/40">
-                  <div>
-                    <span class="block text-xs font-medium text-strong2">联网搜索（search_enabled）</span>
-                    <span class="block text-xs text-muted">讲读绘本一般建议关闭，避免情节被外部资料干扰</span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    :aria-checked="llm.search"
-                    @click="llm.search = !llm.search"
-                    class="relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors"
-                    :class="llm.search ? 'bg-success' : 'bg-surface3'"
-                    aria-label="切换 DeepSeek 联网搜索"
-                  >
-                    <span class="pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition" :class="llm.search ? 'translate-x-5' : 'translate-x-0'"></span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-1.5">
-                <label class="block text-xs font-medium text-strong2">DeepSeek userToken *</label>
-                <button
-                  v-if="settings.deepseek_web_token_set"
-                  type="button"
-                  @click="clearDeepSeekToken"
-                  :disabled="savingLLM"
-                  class="text-xs font-medium text-danger hover:opacity-80"
-                >清除 Token</button>
-              </div>
-              <input
-                v-model="llm.deepseekToken"
-                type="password"
-                autocomplete="off"
-                class="apple-input font-mono text-sm"
-                :placeholder="settings.deepseek_web_token_set ? '输入新 userToken 可覆盖（留空保持不变）' : '粘贴 localStorage.userToken 整段 JSON 或其中的 value'"
-              />
-              <p class="text-xs text-muted mt-1.5 leading-relaxed">
-                <span v-if="settings.deepseek_web_token_set" class="text-success font-medium block mb-0.5">当前已配置 {{ settings.deepseek_web_token_preview }}</span>
-                在 <a href="https://chat.deepseek.com" target="_blank" rel="noopener noreferrer" class="text-accent underline underline-offset-2">chat.deepseek.com</a>
-                登录后按 F12 → Console 执行 <code class="font-mono text-strong2">copy(localStorage.userToken)</code> 再粘贴到上方（支持 JSON 或裸 token，自动提取）。与官方 API Key 不通用。
-              </p>
-            </div>
-          </template>
-
           <div>
             <div class="flex items-center justify-between gap-2 mb-1.5">
-              <label class="block text-xs font-medium text-strong2">讲读提示词（三种渠道通用）</label>
+              <label class="block text-xs font-medium text-strong2">讲读提示词（两个渠道通用）</label>
               <button @click="resetPrompt" type="button" class="text-xs font-medium text-accent hover:opacity-80">
                 恢复默认提示词
               </button>
@@ -841,20 +767,19 @@ const loading = ref(true)
 const settings = ref({})
 const brand = reactive({ name: '', subtitle: '' })
 const mimoKeyInput = ref('')
-const llm = reactive({ provider: 'openai', endpoint: '', model: '', apiKey: '', doubaoCookie: '', deepseekToken: '', prompt: '', vision: true, maxPages: 20, thinking: false, search: false })
+const llm = reactive({ provider: 'openai', endpoint: '', model: '', apiKey: '', doubaoCookie: '', prompt: '', vision: true, maxPages: 20 })
 const lastOpenAIModel = ref('mimo-v2.6-pro')
 const llmProviderOptions = [
   { value: 'openai', label: 'OpenAI 兼容 API', desc: 'MiMo / 官方 API / 自建网关，支持页面图片理解' },
-  { value: 'doubao_web', label: '豆包网页版（逆向）', desc: 'Cookie 直连网页对话，免费，可复用 TTS 登录态' },
-  { value: 'deepseek_web', label: 'DeepSeek 网页版（逆向）', desc: 'userToken 直连网页对话，支持深度思考' }
+  { value: 'doubao_web', label: '豆包网页版（逆向）', desc: 'Cookie 直连网页对话，默认深度思考，可复用 TTS 登录态' }
 ]
 const doubaoModelOptions = [
-  { value: 'doubao-fast', label: 'doubao-fast（极速 · 默认）' },
+  { value: 'doubao-think', label: 'doubao-think（深度思考 · 默认）' },
+  { value: 'doubao-fast', label: 'doubao-fast（极速）' },
   { value: 'doubao-turbo', label: 'doubao-turbo（增强 / 1.5 Pro）' },
   { value: 'doubao-pro', label: 'doubao-pro（Pro）' },
   { value: 'doubao-lite', label: 'doubao-lite（轻量）' },
-  { value: 'doubao-auto', label: 'doubao-auto（自动选择）' },
-  { value: 'doubao-think', label: 'doubao-think（深度思考）' }
+  { value: 'doubao-auto', label: 'doubao-auto（自动选择）' }
 ]
 
 // 访问控制：开关 + 当前密码 + 新密码
@@ -957,12 +882,9 @@ const applySettings = (data) => {
   llm.model = data.llm_model || ''
   if (llm.provider === 'openai' && llm.model) lastOpenAIModel.value = llm.model
   if (llm.provider === 'doubao_web' && !doubaoModelOptions.some((m) => m.value === llm.model)) {
-    llm.model = 'doubao-fast'
+    llm.model = 'doubao-think'
   }
   llm.doubaoCookie = ''
-  llm.deepseekToken = ''
-  llm.thinking = !!data.llm_thinking
-  llm.search = !!data.llm_search
   llm.prompt = data.llm_prompt || ''
   llm.vision = !!data.llm_vision
   llm.maxPages = data.llm_max_pages || 20
@@ -1177,9 +1099,7 @@ const selectLLMProvider = (p) => {
   llm.provider = p
   llmMsg.value = ''
   if (p === 'doubao_web') {
-    if (!doubaoModelOptions.some((m) => m.value === llm.model)) llm.model = 'doubao-fast'
-  } else if (p === 'deepseek_web') {
-    llm.model = 'deepseek-web'
+    if (!doubaoModelOptions.some((m) => m.value === llm.model)) llm.model = 'doubao-think'
   } else if (p === 'openai') {
     llm.model = lastOpenAIModel.value || 'mimo-v2.6-pro'
   }
@@ -1191,9 +1111,7 @@ const saveLLM = async () => {
   try {
     const payload = {
       llm_provider: llm.provider,
-      llm_prompt: llm.prompt,
-      llm_thinking: !!llm.thinking,
-      llm_search: !!llm.search
+      llm_prompt: llm.prompt
     }
     if (llm.provider === 'openai') {
       payload.llm_endpoint = llm.endpoint.trim()
@@ -1204,8 +1122,6 @@ const saveLLM = async () => {
     } else if (llm.provider === 'doubao_web') {
       payload.llm_model = llm.model
       if (llm.doubaoCookie.trim()) payload.doubao_web_cookie = llm.doubaoCookie.trim()
-    } else if (llm.provider === 'deepseek_web') {
-      if (llm.deepseekToken.trim()) payload.deepseek_web_token = llm.deepseekToken.trim()
     }
     const res = await api.updateSettings(payload)
     applySettings(res.data)
@@ -1229,23 +1145,6 @@ const clearDoubaoCookie = async () => {
     applySettings(res.data)
     llmOk.value = true
     llmMsg.value = '已清除独立 Cookie（留空时自动复用 TTS Cookie）'
-  } catch (err) {
-    llmOk.value = false
-    llmMsg.value = err.response?.data?.error || '操作失败'
-  } finally {
-    savingLLM.value = false
-    setTimeout(() => { llmMsg.value = '' }, 5000)
-  }
-}
-
-const clearDeepSeekToken = async () => {
-  if (!confirm('确定清除已保存的 DeepSeek userToken？')) return
-  savingLLM.value = true
-  try {
-    const res = await api.updateSettings({ deepseek_web_token: '__clear__' })
-    applySettings(res.data)
-    llmOk.value = true
-    llmMsg.value = '已清除 DeepSeek userToken'
   } catch (err) {
     llmOk.value = false
     llmMsg.value = err.response?.data?.error || '操作失败'

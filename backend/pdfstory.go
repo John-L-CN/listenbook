@@ -62,11 +62,6 @@ func pdfStoryHandler(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "豆包 Cookie 未配置：请到后台「设置」粘贴豆包 Cookie，或先在 TTS 页扫码登录豆包"})
 			return
 		}
-	case llmreverse.ProviderDeepSeekWeb:
-		if cfg.APIKey == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "DeepSeek userToken 未配置：请到后台「设置」填写 chat.deepseek.com 的 userToken"})
-			return
-		}
 	default:
 		if cfg.Endpoint == "" || cfg.Model == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "讲读大模型未配置：请到后台「设置」填写端点与模型"})
@@ -343,10 +338,10 @@ func pageIndex(path string) int {
 	return n
 }
 
-// callLLMChat 按所选渠道生成讲读稿：OpenAI 兼容端点（支持图片）、豆包附件 PDF 或纯文本网页通道
+// callLLMChat 按所选渠道生成讲读稿：OpenAI 兼容端点（支持图片）或豆包网页逆向（支持 PDF 附件）
 func callLLMChat(cfg llmRuntimeConfig, prompt, text string, images []string, attachment *llmreverse.FileInput) (string, error) {
-	if cfg.Provider == llmreverse.ProviderDoubaoWeb || cfg.Provider == llmreverse.ProviderDeepSeekWeb {
-		return callReverseLLM(cfg, prompt, text, attachment)
+	if cfg.Provider == llmreverse.ProviderDoubaoWeb {
+		return callDoubaoWebLLM(cfg, prompt, text, attachment)
 	}
 
 	endpoint, model, apiKey := cfg.Endpoint, cfg.Model, cfg.APIKey
@@ -453,29 +448,20 @@ func buildDoubaoAttachmentPrompt(prompt string) string {
 		prompt + "\n\n只输出完整讲读稿正文，不要输出解释说明或 Markdown 代码块。\n\n请根据以上要求与附件 PDF 回复。"
 }
 
-func callReverseLLM(cfg llmRuntimeConfig, prompt, text string, attachment *llmreverse.FileInput) (string, error) {
-	var reply string
-	var err error
-	if cfg.Provider == llmreverse.ProviderDoubaoWeb {
-		flat := buildReversePrompt(prompt, text)
-		var files []llmreverse.FileInput
-		if attachment != nil && len(attachment.Data) > 0 {
-			flat = buildDoubaoAttachmentPrompt(prompt)
-			name := attachment.Name
-			if strings.ToLower(filepath.Ext(name)) != ".pdf" {
-				name = "story.pdf"
-			}
-			files = []llmreverse.FileInput{{Name: name, Data: attachment.Data}}
+func callDoubaoWebLLM(cfg llmRuntimeConfig, prompt, text string, attachment *llmreverse.FileInput) (string, error) {
+	flat := buildReversePrompt(prompt, text)
+	var files []llmreverse.FileInput
+	if attachment != nil && len(attachment.Data) > 0 {
+		flat = buildDoubaoAttachmentPrompt(prompt)
+		name := attachment.Name
+		if strings.ToLower(filepath.Ext(name)) != ".pdf" {
+			name = "story.pdf"
 		}
-		reply, err = llmreverse.ChatDoubao(context.Background(), llmreverse.DoubaoOptions{
-			Cookie: cfg.APIKey, Model: cfg.Model, Prompt: flat, Timeout: llmHTTPTimeout, Files: files,
-		})
-	} else {
-		flat := buildReversePrompt(prompt, text)
-		reply, err = llmreverse.ChatDeepSeek(context.Background(), llmreverse.DeepSeekOptions{
-			Token: cfg.APIKey, Prompt: flat, Thinking: cfg.Thinking, Search: cfg.Search, Timeout: llmHTTPTimeout,
-		})
+		files = []llmreverse.FileInput{{Name: name, Data: attachment.Data}}
 	}
+	reply, err := llmreverse.ChatDoubao(context.Background(), llmreverse.DoubaoOptions{
+		Cookie: cfg.APIKey, Model: cfg.Model, Prompt: flat, Timeout: llmHTTPTimeout, Files: files,
+	})
 	if err != nil {
 		return "", err
 	}

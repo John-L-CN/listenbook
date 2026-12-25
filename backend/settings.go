@@ -41,9 +41,6 @@ const (
 	keyLLMModel           = "llm_model"
 	keyLLMAPIKey          = "llm_api_key"
 	keyDoubaoWebCookie    = "doubao_web_cookie"
-	keyDeepSeekWebToken   = "deepseek_web_token"
-	keyLLMThinking        = "llm_thinking"
-	keyLLMSearch          = "llm_search"
 	keyLLMPrompt          = "llm_prompt"
 	keyLLMVision          = "llm_vision"
 	keyLLMMaxPages        = "llm_max_pages"
@@ -98,9 +95,6 @@ func settingsDefaults() map[string]string {
 		keyLLMEndpoint:        defaultLLMEndpoint,
 		keyLLMModel:           defaultLLMModel,
 		keyDoubaoWebCookie:    "",
-		keyDeepSeekWebToken:   "",
-		keyLLMThinking:        "0",
-		keyLLMSearch:          "0",
 		keyLLMPrompt:          defaultPDFPrompt,
 		keyLLMVision:          "1",
 		keyLLMMaxPages:        fmt.Sprintf("%d", defaultLLMMaxPages),
@@ -223,8 +217,6 @@ func resolvedLLMProvider() string {
 	switch strings.ToLower(strings.TrimSpace(getSetting(keyLLMProvider))) {
 	case llmreverse.ProviderDoubaoWeb:
 		return llmreverse.ProviderDoubaoWeb
-	case llmreverse.ProviderDeepSeekWeb:
-		return llmreverse.ProviderDeepSeekWeb
 	default:
 		return llmreverse.ProviderOpenAI
 	}
@@ -256,22 +248,25 @@ func resolvedDoubaoWebCookie() (string, string) {
 	return resolvedSharedDoubaoCookie()
 }
 
-func resolvedDeepSeekWebToken() (string, string) {
-	if v := strings.TrimSpace(getSetting(keyDeepSeekWebToken)); v != "" {
-		return v, "settings"
+// llmRuntimeConfig 一次讲读/测试调用的完整解析配置（不同渠道的凭据独立解析，绝不混用）
+// defaultDoubaoWebModel 豆包网页逆向默认档位：深度思考
+const defaultDoubaoWebModel = "doubao-think"
+
+func isDoubaoWebModelName(model string) bool {
+	switch strings.ToLower(strings.TrimSpace(model)) {
+	case "doubao-fast", "doubao-turbo", "doubao-1.5-pro", "doubao-pro", "doubao-lite", "doubao-1.5-lite", "doubao-auto", "doubao-think":
+		return true
+	default:
+		return false
 	}
-	return "", ""
 }
 
-// llmRuntimeConfig 一次讲读/测试调用的完整解析配置（不同渠道的凭据独立解析，绝不混用）
 type llmRuntimeConfig struct {
 	Provider  string
 	Endpoint  string
 	Model     string
 	APIKey    string
 	KeySource string
-	Thinking  bool
-	Search    bool
 }
 
 func resolvedLLMRuntimeConfig() llmRuntimeConfig {
@@ -279,9 +274,8 @@ func resolvedLLMRuntimeConfig() llmRuntimeConfig {
 	switch provider {
 	case llmreverse.ProviderDoubaoWeb:
 		model := resolvedLLMModel()
-		switch strings.ToLower(model) {
-		case "", "mimo-v2.6-pro", "deepseek-web":
-			model = "doubao-fast"
+		if !isDoubaoWebModelName(model) {
+			model = defaultDoubaoWebModel
 		}
 		cookie, src := resolvedDoubaoWebCookie()
 		return llmRuntimeConfig{
@@ -290,18 +284,6 @@ func resolvedLLMRuntimeConfig() llmRuntimeConfig {
 			Model:     model,
 			APIKey:    cookie,
 			KeySource: src,
-			Thinking:  strings.EqualFold(model, "doubao-think"),
-		}
-	case llmreverse.ProviderDeepSeekWeb:
-		token, src := resolvedDeepSeekWebToken()
-		return llmRuntimeConfig{
-			Provider:  provider,
-			Endpoint:  llmreverse.DeepSeekBaseURL,
-			Model:     "deepseek-web",
-			APIKey:    token,
-			KeySource: src,
-			Thinking:  settingBool(keyLLMThinking),
-			Search:    settingBool(keyLLMSearch),
 		}
 	default:
 		key, src := resolvedLLMAPIKey()
@@ -453,10 +435,6 @@ func settingsResponse() gin.H {
 		"doubao_web_cookie_set":        strings.TrimSpace(getSetting(keyDoubaoWebCookie)) != "",
 		"doubao_web_cookie_preview":    maskSecret(getSetting(keyDoubaoWebCookie)),
 		"doubao_shared_cookie_set":     func() bool { c, _ := resolvedSharedDoubaoCookie(); return c != "" }(),
-		"deepseek_web_token_set":       strings.TrimSpace(getSetting(keyDeepSeekWebToken)) != "",
-		"deepseek_web_token_preview":   maskSecret(getSetting(keyDeepSeekWebToken)),
-		"llm_thinking":                 settingBool(keyLLMThinking),
-		"llm_search":                   settingBool(keyLLMSearch),
 		"llm_prompt":                   getSetting(keyLLMPrompt),
 		"llm_prompt_default":           defaultPDFPrompt,
 		"llm_vision":                   settingBool(keyLLMVision),
@@ -497,9 +475,6 @@ type settingsUpdatePayload struct {
 	LLMProvider        *string `json:"llm_provider"`
 	LLMEndpoint        *string `json:"llm_endpoint"`
 	DoubaoWebCookie    *string `json:"doubao_web_cookie"`
-	DeepSeekWebToken   *string `json:"deepseek_web_token"`
-	LLMThinking        *bool   `json:"llm_thinking"`
-	LLMSearch          *bool   `json:"llm_search"`
 	LLMModel           *string `json:"llm_model"`
 	LLMAPIKey          *string `json:"llm_api_key"`
 	LLMPrompt          *string `json:"llm_prompt"`
@@ -549,25 +524,11 @@ func adminUpdateSettingsHandler(c *gin.Context) {
 	if req.LLMProvider != nil {
 		p := strings.ToLower(strings.TrimSpace(*req.LLMProvider))
 		switch p {
-		case llmreverse.ProviderOpenAI, llmreverse.ProviderDoubaoWeb, llmreverse.ProviderDeepSeekWeb:
+		case llmreverse.ProviderOpenAI, llmreverse.ProviderDoubaoWeb:
 			pairs[keyLLMProvider] = p
 		default:
-			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的 LLM 渠道，可选 openai / doubao_web / deepseek_web"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的 LLM 渠道，可选 openai / doubao_web"})
 			return
-		}
-	}
-	if req.LLMThinking != nil {
-		if *req.LLMThinking {
-			pairs[keyLLMThinking] = "1"
-		} else {
-			pairs[keyLLMThinking] = "0"
-		}
-	}
-	if req.LLMSearch != nil {
-		if *req.LLMSearch {
-			pairs[keyLLMSearch] = "1"
-		} else {
-			pairs[keyLLMSearch] = "0"
 		}
 	}
 	if req.LLMEndpoint != nil {
@@ -621,18 +582,6 @@ func adminUpdateSettingsHandler(c *gin.Context) {
 			pairs[keyDoubaoWebCookie] = truncateRunes(cleaned, 12000)
 		} else {
 			pairs[keyDoubaoWebCookie] = ""
-		}
-	}
-	if changed, v := secretUpdate(req.DeepSeekWebToken); changed {
-		if v != "" {
-			token := llmreverse.NormalizeDeepSeekToken(v)
-			if token == "" {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "DeepSeek userToken 解析后为空"})
-				return
-			}
-			pairs[keyDeepSeekWebToken] = truncateRunes(token, 4096)
-		} else {
-			pairs[keyDeepSeekWebToken] = ""
 		}
 	}
 	if req.MCPPublicBaseURL != nil {
@@ -810,11 +759,6 @@ func adminTestLLMHandler(c *gin.Context) {
 	case llmreverse.ProviderDoubaoWeb:
 		if cfg.APIKey == "" {
 			c.JSON(http.StatusOK, gin.H{"ok": false, "error": "豆包 Cookie 未配置：请粘贴含 sessionid 的 Cookie，或先在 TTS 页完成豆包扫码登录"})
-			return
-		}
-	case llmreverse.ProviderDeepSeekWeb:
-		if cfg.APIKey == "" {
-			c.JSON(http.StatusOK, gin.H{"ok": false, "error": "DeepSeek userToken 未配置：请在设置页粘贴 localStorage.userToken"})
 			return
 		}
 	default:
