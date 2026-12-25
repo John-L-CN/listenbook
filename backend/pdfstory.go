@@ -11,6 +11,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/listenbook/backend/llmreverse"
 )
 
 const (
@@ -53,16 +55,27 @@ func pdfStoryHandler(c *gin.Context) {
 		return
 	}
 
-	endpoint := resolvedLLMEndpoint()
-	model := resolvedLLMModel()
-	apiKey, keySource := resolvedLLMAPIKey()
-	if endpoint == "" || model == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "讲读大模型未配置：请到后台「设置」填写端点与模型"})
-		return
-	}
-	if apiKey == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "讲读大模型 API Key 未配置：请在后台「设置」或 MiMo 面板填写"})
-		return
+	cfg := resolvedLLMRuntimeConfig()
+	switch cfg.Provider {
+	case llmreverse.ProviderDoubaoWeb:
+		if cfg.APIKey == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "豆包 Cookie 未配置：请到后台「设置」粘贴豆包 Cookie，或先在 TTS 页扫码登录豆包"})
+			return
+		}
+	case llmreverse.ProviderDeepSeekWeb:
+		if cfg.APIKey == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "DeepSeek userToken 未配置：请到后台「设置」填写 chat.deepseek.com 的 userToken"})
+			return
+		}
+	default:
+		if cfg.Endpoint == "" || cfg.Model == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "讲读大模型未配置：请到后台「设置」填写端点与模型"})
+			return
+		}
+		if cfg.APIKey == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "讲读大模型 API Key 未配置：请在后台「设置」或 MiMo 面板填写"})
+			return
+		}
 	}
 
 	prompt := resolvedPDFPrompt()
@@ -104,7 +117,8 @@ func pdfStoryHandler(c *gin.Context) {
 		truncated = true
 	}
 
-	vision := settingBool(keyLLMVision)
+	// 网页逆向通道只发送文本 prompt，不发送页面图片
+	vision := settingBool(keyLLMVision) && cfg.Provider == llmreverse.ProviderOpenAI
 	maxPages := settingInt(keyLLMMaxPages, defaultLLMMaxPages)
 	if maxPages > maxLLMImages {
 		maxPages = maxLLMImages
@@ -131,7 +145,7 @@ func pdfStoryHandler(c *gin.Context) {
 		return
 	}
 
-	story, llmErr := callLLMChat(endpoint, model, apiKey, prompt, text, images)
+	story, llmErr := callLLMChat(cfg, prompt, text, images)
 	if llmErr != nil {
 		log.Printf("[pdf-story] 大模型调用失败: %v", llmErr)
 		c.JSON(http.StatusBadGateway, gin.H{"error": "大模型调用失败: " + llmErr.Error()})
@@ -152,9 +166,10 @@ func pdfStoryHandler(c *gin.Context) {
 		"truncated":    truncated,
 		"images_used":  len(images),
 		"vision":       vision,
-		"model":        model,
-		"endpoint":     endpoint,
-		"key_source":   keySource,
+		"model":        cfg.Model,
+		"endpoint":     cfg.Endpoint,
+		"key_source":   cfg.KeySource,
+		"llm_provider": cfg.Provider,
 	})
 }
 
@@ -313,8 +328,13 @@ func pageIndex(path string) int {
 	return n
 }
 
-// callLLMChat 走 OpenAI 兼容的 /chat/completions：提示词 + 提取文字 + 页面图片 → 讲读稿
-func callLLMChat(endpoint, model, apiKey, prompt, text string, images []string) (string, error) {
+// callLLMChat 按所选渠道生成讲读稿：OpenAI 兼容端点（支持图片）或网页逆向纯文本通道
+func callLLMChat(cfg llmRuntimeConfig, prompt, text string, images []string) (string, error) {
+	if cfg.Provider == llmreverse.ProviderDoubaoWeb || cfg.Provider == llmreverse.ProviderDeepSeekWeb {
+		return callReverseLLM(cfg, prompt, text)
+	}
+
+	endpoint, model, apiKey := cfg.Endpoint, cfg.Model, cfg.APIKey
 	userContent := make([]map[string]interface{}, 0, len(images)+2)
 	userContent = append(userContent, map[string]interface{}{"type": "text", "text": prompt})
 	if text != "" {
@@ -399,6 +419,40 @@ func callLLMChat(endpoint, model, apiKey, prompt, text string, images []string) 
 		return "", fmt.Errorf("模型返回内容为空")
 	}
 	return stripMarkdownFence(content), nil
+}
+
+// buildReversePrompt 按逆向网页通道约定把系统角色与绘本文字扁平化成单段 prompt
+func buildReversePrompt(prompt, text string) string {
+	var user strings.Builder
+	user.WriteString(prompt)
+	if text != "" {
+		user.WriteString("\n\n下面是绘本 PDF 里提取到的文字（顺序与页面一致，可能缺少说话人标注）：\n")
+		user.WriteString(text)
+	}
+	return "【系统设定】\n" + pdfSystemPrompt + "\n\n用户：" + user.String() + "\n\n请根据以上全部对话继续回复。"
+}
+
+func callReverseLLM(cfg llmRuntimeConfig, prompt, text string) (string, error) {
+	flat := buildReversePrompt(prompt, text)
+	var reply string
+	var err error
+	if cfg.Provider == llmreverse.ProviderDoubaoWeb {
+		reply, err = llmreverse.ChatDoubao(context.Background(), llmreverse.DoubaoOptions{
+			Cookie: cfg.APIKey, Model: cfg.Model, Prompt: flat, Timeout: llmHTTPTimeout,
+		})
+	} else {
+		reply, err = llmreverse.ChatDeepSeek(context.Background(), llmreverse.DeepSeekOptions{
+			Token: cfg.APIKey, Prompt: flat, Thinking: cfg.Thinking, Search: cfg.Search, Timeout: llmHTTPTimeout,
+		})
+	}
+	if err != nil {
+		return "", err
+	}
+	content := stripMarkdownFence(strings.TrimSpace(reply))
+	if content == "" {
+		return "", fmt.Errorf("模型返回内容为空")
+	}
+	return content, nil
 }
 
 // extractMessageText 兼容 content 为字符串或 [{type:text,text:...}] 两种返回形态

@@ -100,10 +100,17 @@ docker compose up -d --build
 
 #### 路线 A：软件内置自动解析（省事 · 实测极低成本）
 
-1. 登录后台 → 点击「**系统设置**」→ 找到「**绘本 PDF 讲读大模型**」卡片：
-   - **端点（Base URL）**：任意兼容 OpenAI `/chat/completions` 的接口地址（例如小米 MiMo、DeepSeek 或其他多模态平台）。
-   - **模型名称** & **API Key**：填好你使用的模型与 Key（如果端点复用 MiMo，API Key 留空即可自动复用 MiMo Key）。
-   - **使用页面图片理解**：建议开启（绘本一半故事都在画面上），页面图片上限默认 20 页（1~60 可调）。
+1. 登录后台 → 点击「**系统设置**」→ 找到「**绘本 PDF 讲读大模型**」卡片，选择「**模型渠道**」：
+   - **OpenAI 兼容 API（默认）**：
+     - **端点（Base URL）**：任意兼容 OpenAI `/chat/completions` 的接口地址（例如小米 MiMo、DeepSeek 或其他多模态平台）。
+     - **模型名称** & **API Key**：填好你使用的模型与 Key（如果端点复用 MiMo，API Key 留空即可自动复用 MiMo Key）。
+     - **使用页面图片理解**：建议开启（绘本一半故事都在画面上），页面图片上限默认 20 页（1~60 可调）。
+   - **豆包网页版（逆向，`doubao_web`）**：免 API Key，用豆包登录 Cookie 调用网页对话：
+     - **模型档位**：`doubao-fast`（默认极速）/ `doubao-turbo` / `doubao-pro` / `doubao-lite` / `doubao-auto` / `doubao-think`（深度思考）。
+     - **Cookie**：留空自动复用「豆包 TTS」已保存的登录 Cookie；也可单独粘贴含 `sessionid` 的 Cookie（保存时自动清洗校验）。网页逆向只传提取的纯文本，不上传页面图片。
+   - **DeepSeek 网页版（逆向，`deepseek_web`）**：免 API Key，用网页登录的 `userToken` 调用：
+     - 在 <https://chat.deepseek.com> 登录后 F12 Console 执行 `copy(localStorage.userToken)`，粘贴整段 JSON 或 value 均可（自动提取规范化）。
+     - 可单独开关「深度思考」与「联网搜索」（讲读绘本默认关闭联网搜索）。同样仅传纯文本。
    - 点「**保存讲读配置**」→ 点「**测试连接**」确认返回正常。
 2. **实测成本参考**：作者实测接入 **DeepSeek v4.1flash**，在**闲时时段**完整解析一本绘本，费用大约只要 **4 分钱左右**，几乎可以忽略不计。
 3. 回到顶部导航「**TTS 制作**」，在「**绘本 PDF 智能讲读**」里选中夸克扫出来的 PDF，点击「**解析并生成讲读稿**」：
@@ -368,6 +375,7 @@ listenbook/
 ## 第三方代码与出处说明
 
 - **当前豆包 TTS 直连**：`backend/doubao/tts.go` 的 WebSocket 协议实现参考并改写自 [callmerio/doubao-tts](https://github.com/callmerio/doubao-tts)（commit `a525dd283ca52f4ab92685c9641dd24e6eec7ec2`，Python）。该仓库未提供 LICENSE 文件，未声明许可证。扫码登录（`backend/doubao/qrLogin.go`）与浏览器扫码 sidecar（`browser-login/`）是本项目针对当前豆包接口自行实现的逻辑。
+- **豆包 / DeepSeek 网页版逆向 LLM**：`backend/llmreverse/` 移植改写自私有协议手册仓库 `John-L-CN/llm-web-reverse`（commit `c08f4f44`，MIT License）中的 Python 标准库示例（豆包 `/chat/completion` 桌面客户端身份参数与 SSE 解析、DeepSeek `DeepSeekHashV1` PoW 与 JSON-Patch SSE 解析），上游实现来自同作者的 `xiaozhi-speaker`（MIT，commit `8d42b575`）。
 - **早期桥接方案（已弃用）**：项目早期通过 HTTP 桥接 **DoBao-TTS-Win v1.0.6** 调用豆包 TTS；该 Windows 工具来自 B 站 UP 主「夜雨扰心弦」，上游仓库为 [2532316972/DoBao-TTS](https://github.com/2532316972/DoBao-TTS)（ISC License）。后来改用上面的 GitHub 项目重写为 Go 直连，不再使用该桥接方案；旧副本及反混淆分析产物已从版本库移除。
 - 完整出处、版本范围与许可证文本见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
