@@ -107,7 +107,8 @@ docker compose up -d --build
      - **使用页面图片理解**：建议开启（绘本一半故事都在画面上），页面图片上限默认 20 页（1~60 可调）。
    - **豆包网页版（逆向，`doubao_web`）**：免 API Key，用豆包登录 Cookie 调用网页对话：
      - **模型档位**：`doubao-fast`（默认极速）/ `doubao-turbo` / `doubao-pro` / `doubao-lite` / `doubao-auto` / `doubao-think`（深度思考）。
-     - **Cookie**：留空自动复用「豆包 TTS」已保存的登录 Cookie；也可单独粘贴含 `sessionid` 的 Cookie（保存时自动清洗校验）。网页逆向只传提取的纯文本，不上传页面图片。
+     - **Cookie**：留空自动复用「豆包 TTS」已保存的登录 Cookie；也可单独粘贴含 `sessionid` 的 Cookie（保存时自动清洗校验）。
+     - **PDF 直传读图**：讲读时会通过 ImageX 五步链路把 PDF 作为附件直接上传给豆包（桌面身份免 `a_bogus`），由豆包服务端同时解析文字与页面图画——**无文字层的纯图画 PDF 绘本也能讲**；不依赖本地抽字或页面渲染。注意每次会在豆包网页侧栏新建一条会话。
    - **DeepSeek 网页版（逆向，`deepseek_web`）**：免 API Key，用网页登录的 `userToken` 调用：
      - 在 <https://chat.deepseek.com> 登录后 F12 Console 执行 `copy(localStorage.userToken)`，粘贴整段 JSON 或 value 均可（自动提取规范化）。
      - 可单独开关「深度思考」与「联网搜索」（讲读绘本默认关闭联网搜索）。同样仅传纯文本。

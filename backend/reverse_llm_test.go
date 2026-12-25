@@ -91,6 +91,18 @@ func TestDoubaoWebRuntimeConfig(t *testing.T) {
 	}
 }
 
+func TestBuildDoubaoAttachmentPrompt(t *testing.T) {
+	p := buildDoubaoAttachmentPrompt("完整的讲一下绘本")
+	for _, want := range []string{"【系统设定】", pdfSystemPrompt, "PDF 附件", "完整的讲一下绘本", "结合每一页的图画画面"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("附件讲读 prompt 缺少 %q:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "下面是绘本 PDF 里提取到的文字") {
+		t.Fatal("直传 PDF 附件时不应重复塞本地抽字文本")
+	}
+}
+
 func TestBuildReversePrompt(t *testing.T) {
 	p := buildReversePrompt("完整讲一下绘本", "第一页：小熊出门。")
 	for _, want := range []string{"【系统设定】", pdfSystemPrompt, "用户：完整讲一下绘本", "第一页：小熊出门。", "请根据以上全部对话继续回复。"} {

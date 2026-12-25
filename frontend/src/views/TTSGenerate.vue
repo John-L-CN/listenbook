@@ -77,7 +77,7 @@
           <div>
             <label class="block text-sm font-semibold text-strong">绘本 PDF 智能讲读</label>
             <p class="text-muted text-xs mt-1 leading-relaxed">
-              上传绘本 PDF，由大模型整理成讲读稿填入下方「故事文本」（OpenAI 渠道支持看图，豆包/DeepSeek 网页渠道基于提取文字）。渠道与提示词可在
+              上传绘本 PDF，由大模型整理成讲读稿填入下方「故事文本」（OpenAI 渠道看图读字、豆包网页逆向直传 PDF 读图读字、DeepSeek 网页逆向基于提取文字）。渠道与提示词可在
               <router-link to="/admin/settings" class="text-accent hover:opacity-80 underline underline-offset-2">系统设置</router-link>
               中配置。
             </p>
@@ -112,7 +112,8 @@
 
           <div v-if="pdfResult" class="text-xs text-success leading-relaxed">
             已生成讲读稿：{{ pdfResult.model }} · PDF {{ pdfResult.pdf_pages || '?' }} 页 ·
-            提取文字 {{ pdfResult.source_chars }} 字 · 页面图片 {{ pdfResult.images_used }} 张
+            <span v-if="pdfResult.pdf_attached">已上传 PDF 附件给豆包直接解析（含图画）</span>
+            <template v-else>提取文字 {{ pdfResult.source_chars }} 字 · 页面图片 {{ pdfResult.images_used }} 张</template>
             <span v-if="pdfResult.truncated" class="text-warning">（文字超长已截断）</span>
             <span class="block text-muted mt-0.5">已填入下方故事文本，可继续手动润色。</span>
           </div>

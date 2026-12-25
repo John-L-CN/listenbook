@@ -98,23 +98,37 @@ func pdfStoryHandler(c *gin.Context) {
 
 	pdfPages := pdfPageCount(pdfPath)
 
-	extracted, extractErr := extractPDFText(pdfPath)
-	if extractErr != nil {
-		if isMissingBinary(extractErr) {
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "服务端缺少 PDF 解析工具（poppler-utils），请确认镜像已安装 poppler-utils 后重启后端",
-			})
+	// 豆包网页逆向渠道直接把 PDF 作为附件上传，由服务端解析文字与图画（含零文字层绘本），跳过本地抽字与渲染
+	doubaoAttach := cfg.Provider == llmreverse.ProviderDoubaoWeb
+	var pdfAttachment *llmreverse.FileInput
+	var text string
+	textRunes := 0
+	truncated := false
+
+	if doubaoAttach {
+		pdfData, readErr := os.ReadFile(pdfPath)
+		if readErr != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取 PDF 文件失败: " + readErr.Error()})
 			return
 		}
-		log.Printf("[pdf-story] pdftotext 失败: %v", extractErr)
-	}
-
-	text := normalizePDFText(extracted)
-	textRunes := len([]rune(text))
-	truncated := false
-	if textRunes > maxPDFTextRunes {
-		text = string([]rune(text)[:maxPDFTextRunes])
-		truncated = true
+		pdfAttachment = &llmreverse.FileInput{Name: filepath.Base(file.Filename), Data: pdfData}
+	} else {
+		extracted, extractErr := extractPDFText(pdfPath)
+		if extractErr != nil {
+			if isMissingBinary(extractErr) {
+				c.JSON(http.StatusInternalServerError, gin.H{
+					"error": "服务端缺少 PDF 解析工具（poppler-utils），请确认镜像已安装 poppler-utils 后重启后端",
+				})
+				return
+			}
+			log.Printf("[pdf-story] pdftotext 失败: %v", extractErr)
+		}
+		text = normalizePDFText(extracted)
+		textRunes = len([]rune(text))
+		if textRunes > maxPDFTextRunes {
+			text = string([]rune(text)[:maxPDFTextRunes])
+			truncated = true
+		}
 	}
 
 	// 网页逆向通道只发送文本 prompt，不发送页面图片
@@ -138,14 +152,14 @@ func pdfStoryHandler(c *gin.Context) {
 		}
 	}
 
-	if text == "" && len(images) == 0 {
+	if text == "" && len(images) == 0 && pdfAttachment == nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "这个 PDF 没有可提取的文字，也没能渲染页面图片，无法生成讲读稿（可能是空文件或加密 PDF）",
 		})
 		return
 	}
 
-	story, llmErr := callLLMChat(cfg, prompt, text, images)
+	story, llmErr := callLLMChat(cfg, prompt, text, images, pdfAttachment)
 	if llmErr != nil {
 		log.Printf("[pdf-story] 大模型调用失败: %v", llmErr)
 		c.JSON(http.StatusBadGateway, gin.H{"error": "大模型调用失败: " + llmErr.Error()})
@@ -170,6 +184,7 @@ func pdfStoryHandler(c *gin.Context) {
 		"endpoint":     cfg.Endpoint,
 		"key_source":   cfg.KeySource,
 		"llm_provider": cfg.Provider,
+		"pdf_attached": pdfAttachment != nil,
 	})
 }
 
@@ -328,10 +343,10 @@ func pageIndex(path string) int {
 	return n
 }
 
-// callLLMChat 按所选渠道生成讲读稿：OpenAI 兼容端点（支持图片）或网页逆向纯文本通道
-func callLLMChat(cfg llmRuntimeConfig, prompt, text string, images []string) (string, error) {
+// callLLMChat 按所选渠道生成讲读稿：OpenAI 兼容端点（支持图片）、豆包附件 PDF 或纯文本网页通道
+func callLLMChat(cfg llmRuntimeConfig, prompt, text string, images []string, attachment *llmreverse.FileInput) (string, error) {
 	if cfg.Provider == llmreverse.ProviderDoubaoWeb || cfg.Provider == llmreverse.ProviderDeepSeekWeb {
-		return callReverseLLM(cfg, prompt, text)
+		return callReverseLLM(cfg, prompt, text, attachment)
 	}
 
 	endpoint, model, apiKey := cfg.Endpoint, cfg.Model, cfg.APIKey
@@ -432,15 +447,31 @@ func buildReversePrompt(prompt, text string) string {
 	return "【系统设定】\n" + pdfSystemPrompt + "\n\n用户：" + user.String() + "\n\n请根据以上全部对话继续回复。"
 }
 
-func callReverseLLM(cfg llmRuntimeConfig, prompt, text string) (string, error) {
-	flat := buildReversePrompt(prompt, text)
+func buildDoubaoAttachmentPrompt(prompt string) string {
+	return "【系统设定】\n" + pdfSystemPrompt +
+		"\n\n用户：请直接阅读随本条消息上传的 PDF 附件（结合每一页的图画画面与文字内容），按照以下要求生成完整讲读稿。\n\n具体要求：\n" +
+		prompt + "\n\n只输出完整讲读稿正文，不要输出解释说明或 Markdown 代码块。\n\n请根据以上要求与附件 PDF 回复。"
+}
+
+func callReverseLLM(cfg llmRuntimeConfig, prompt, text string, attachment *llmreverse.FileInput) (string, error) {
 	var reply string
 	var err error
 	if cfg.Provider == llmreverse.ProviderDoubaoWeb {
+		flat := buildReversePrompt(prompt, text)
+		var files []llmreverse.FileInput
+		if attachment != nil && len(attachment.Data) > 0 {
+			flat = buildDoubaoAttachmentPrompt(prompt)
+			name := attachment.Name
+			if strings.ToLower(filepath.Ext(name)) != ".pdf" {
+				name = "story.pdf"
+			}
+			files = []llmreverse.FileInput{{Name: name, Data: attachment.Data}}
+		}
 		reply, err = llmreverse.ChatDoubao(context.Background(), llmreverse.DoubaoOptions{
-			Cookie: cfg.APIKey, Model: cfg.Model, Prompt: flat, Timeout: llmHTTPTimeout,
+			Cookie: cfg.APIKey, Model: cfg.Model, Prompt: flat, Timeout: llmHTTPTimeout, Files: files,
 		})
 	} else {
+		flat := buildReversePrompt(prompt, text)
 		reply, err = llmreverse.ChatDeepSeek(context.Background(), llmreverse.DeepSeekOptions{
 			Token: cfg.APIKey, Prompt: flat, Thinking: cfg.Thinking, Search: cfg.Search, Timeout: llmHTTPTimeout,
 		})

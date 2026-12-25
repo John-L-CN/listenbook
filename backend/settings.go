@@ -832,7 +832,7 @@ func adminTestLLMHandler(c *gin.Context) {
 		return
 	}
 
-	reply, err := callLLMChat(cfg, "只回复两个字：可用", "", nil)
+	reply, err := callLLMChat(cfg, "只回复两个字：可用", "", nil, nil)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "error": err.Error()})
 		return

@@ -48,6 +48,10 @@ type DoubaoOptions struct {
 	Prompt  string
 	Timeout time.Duration
 	BaseURL string
+	// Files 可选：附带上传的 PDF / 文档附件（非空时走五步上传 + 10052 附件消息）。
+	Files []FileInput
+	// tosBaseURLOverride 仅同包单测注入本地 mock TOS 地址；线上留空走 Apply 返回的白名单主机。
+	tosBaseURLOverride string
 }
 
 // CleanDoubaoCookie 清洗手动粘贴的 Cookie（兼容 Cookie: 前缀与外层引号），校验登录会话键并排序。
@@ -550,7 +554,7 @@ func (p *DoubaoParser) Feed(line string) string {
 	return out
 }
 
-// ChatDoubao 调用豆包网页版 /chat/completion，返回过滤思考后的完整正文。
+// ChatDoubao 调用豆包网页版 /chat/completion（可携带 PDF/文档附件），返回过滤思考后的完整正文。
 func ChatDoubao(ctx context.Context, opts DoubaoOptions) (string, error) {
 	cookie, err := CleanDoubaoCookie(opts.Cookie)
 	if err != nil {
@@ -571,7 +575,23 @@ func ChatDoubao(ctx context.Context, opts DoubaoOptions) (string, error) {
 		timeout = 60 * time.Second
 	}
 
-	bodyBytes, err := json.Marshal(buildDoubaoBody(opts.Prompt, opts.Model))
+	body := buildDoubaoBody(opts.Prompt, opts.Model)
+	if len(opts.Files) > 0 {
+		tosOverride := opts.tosBaseURLOverride
+		if tosOverride == "" {
+			tosOverride = strings.TrimRight(strings.TrimSpace(os.Getenv("DOUBAO_WEB_TOS_BASE_URL")), "/")
+		}
+		batch, err := uploadDoubaoDocuments(ctx, cookie, baseURL, opts.Files, tosOverride)
+		if err != nil {
+			return "", fmt.Errorf("豆包附件上传失败: %w", err)
+		}
+		body = buildDoubaoBodyWithFiles(opts.Prompt, opts.Model, batch)
+	}
+	return runDoubaoStream(ctx, baseURL, cookie, body, timeout)
+}
+
+func runDoubaoStream(ctx context.Context, baseURL, cookie string, body map[string]any, timeout time.Duration) (string, error) {
+	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return "", fmt.Errorf("序列化豆包请求失败: %w", err)
 	}
