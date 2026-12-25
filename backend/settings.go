@@ -25,6 +25,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/listenbook/backend/llmreverse"
 	"github.com/listenbook/backend/models"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -35,9 +36,14 @@ const (
 	keySiteSubtitle       = "site_subtitle"
 	keySiteLogo           = "site_logo"
 	keyMimoAPIKey         = "mimo_api_key"
+	keyLLMProvider        = "llm_provider"
 	keyLLMEndpoint        = "llm_endpoint"
 	keyLLMModel           = "llm_model"
 	keyLLMAPIKey          = "llm_api_key"
+	keyDoubaoWebCookie    = "doubao_web_cookie"
+	keyDeepSeekWebToken   = "deepseek_web_token"
+	keyLLMThinking        = "llm_thinking"
+	keyLLMSearch          = "llm_search"
 	keyLLMPrompt          = "llm_prompt"
 	keyLLMVision          = "llm_vision"
 	keyLLMMaxPages        = "llm_max_pages"
@@ -88,8 +94,13 @@ func settingsDefaults() map[string]string {
 		keySiteName:           defaultSiteName,
 		keySiteSubtitle:       defaultSiteSubtitle,
 		keySiteLogo:           "",
+		keyLLMProvider:        llmreverse.ProviderOpenAI,
 		keyLLMEndpoint:        defaultLLMEndpoint,
 		keyLLMModel:           defaultLLMModel,
+		keyDoubaoWebCookie:    "",
+		keyDeepSeekWebToken:   "",
+		keyLLMThinking:        "0",
+		keyLLMSearch:          "0",
 		keyLLMPrompt:          defaultPDFPrompt,
 		keyLLMVision:          "1",
 		keyLLMMaxPages:        fmt.Sprintf("%d", defaultLLMMaxPages),
@@ -208,7 +219,103 @@ func resolvedMimoAPIKey() (string, string) {
 	return "", ""
 }
 
-// resolvedLLMAPIKey 讲读大模型的 Key：单独配置优先，未配置时复用 MiMo Key（同一个平台时就少填一次）
+func resolvedLLMProvider() string {
+	switch strings.ToLower(strings.TrimSpace(getSetting(keyLLMProvider))) {
+	case llmreverse.ProviderDoubaoWeb:
+		return llmreverse.ProviderDoubaoWeb
+	case llmreverse.ProviderDeepSeekWeb:
+		return llmreverse.ProviderDeepSeekWeb
+	default:
+		return llmreverse.ProviderOpenAI
+	}
+}
+
+// resolvedSharedDoubaoCookie 读取「豆包 TTS」已保存的 Cookie（与豆包网页 LLM 共用登录态）
+func resolvedSharedDoubaoCookie() (string, string) {
+	if doubaoTTS != nil {
+		if c := strings.TrimSpace(doubaoTTS.GetConfig().Cookie); c != "" {
+			return c, "doubao_tts"
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("DOUBAO_COOKIE")); v != "" {
+		return v, "env"
+	}
+	if b, err := os.ReadFile(dataPath("doubao_cookie.txt")); err == nil {
+		if c := strings.TrimSpace(string(b)); c != "" {
+			return c, "file"
+		}
+	}
+	return "", ""
+}
+
+// resolvedDoubaoWebCookie 豆包网页 LLM Cookie：专用 Cookie 优先，留空复用豆包 TTS Cookie
+func resolvedDoubaoWebCookie() (string, string) {
+	if v := strings.TrimSpace(getSetting(keyDoubaoWebCookie)); v != "" {
+		return v, "settings"
+	}
+	return resolvedSharedDoubaoCookie()
+}
+
+func resolvedDeepSeekWebToken() (string, string) {
+	if v := strings.TrimSpace(getSetting(keyDeepSeekWebToken)); v != "" {
+		return v, "settings"
+	}
+	return "", ""
+}
+
+// llmRuntimeConfig 一次讲读/测试调用的完整解析配置（不同渠道的凭据独立解析，绝不混用）
+type llmRuntimeConfig struct {
+	Provider  string
+	Endpoint  string
+	Model     string
+	APIKey    string
+	KeySource string
+	Thinking  bool
+	Search    bool
+}
+
+func resolvedLLMRuntimeConfig() llmRuntimeConfig {
+	provider := resolvedLLMProvider()
+	switch provider {
+	case llmreverse.ProviderDoubaoWeb:
+		model := resolvedLLMModel()
+		switch strings.ToLower(model) {
+		case "", "mimo-v2.6-pro", "deepseek-web":
+			model = "doubao-fast"
+		}
+		cookie, src := resolvedDoubaoWebCookie()
+		return llmRuntimeConfig{
+			Provider:  provider,
+			Endpoint:  llmreverse.DoubaoBaseURL,
+			Model:     model,
+			APIKey:    cookie,
+			KeySource: src,
+			Thinking:  strings.EqualFold(model, "doubao-think"),
+		}
+	case llmreverse.ProviderDeepSeekWeb:
+		token, src := resolvedDeepSeekWebToken()
+		return llmRuntimeConfig{
+			Provider:  provider,
+			Endpoint:  llmreverse.DeepSeekBaseURL,
+			Model:     "deepseek-web",
+			APIKey:    token,
+			KeySource: src,
+			Thinking:  settingBool(keyLLMThinking),
+			Search:    settingBool(keyLLMSearch),
+		}
+	default:
+		key, src := resolvedLLMAPIKey()
+		return llmRuntimeConfig{
+			Provider:  llmreverse.ProviderOpenAI,
+			Endpoint:  resolvedLLMEndpoint(),
+			Model:     resolvedLLMModel(),
+			APIKey:    key,
+			KeySource: src,
+		}
+	}
+}
+
+// resolvedLLMAPIKey 讲读大模型的 Key（仅 OpenAI 兼容渠道）：单独配置优先，未配置时复用 MiMo Key
 func resolvedLLMAPIKey() (string, string) {
 	if v := strings.TrimSpace(getSetting(keyLLMAPIKey)); v != "" {
 		return v, "settings"
@@ -337,11 +444,19 @@ func settingsResponse() gin.H {
 		"mimo_api_key_set":             mimoKey != "",
 		"mimo_api_key_preview":         maskSecret(mimoKey),
 		"mimo_api_key_source":          mimoSource,
+		"llm_provider":                 resolvedLLMProvider(),
 		"llm_endpoint":                 getSetting(keyLLMEndpoint),
 		"llm_model":                    getSetting(keyLLMModel),
 		"llm_api_key_set":              llmKey != "",
 		"llm_api_key_preview":          maskSecret(llmKey),
 		"llm_api_key_source":           llmSource,
+		"doubao_web_cookie_set":        strings.TrimSpace(getSetting(keyDoubaoWebCookie)) != "",
+		"doubao_web_cookie_preview":    maskSecret(getSetting(keyDoubaoWebCookie)),
+		"doubao_shared_cookie_set":     func() bool { c, _ := resolvedSharedDoubaoCookie(); return c != "" }(),
+		"deepseek_web_token_set":       strings.TrimSpace(getSetting(keyDeepSeekWebToken)) != "",
+		"deepseek_web_token_preview":   maskSecret(getSetting(keyDeepSeekWebToken)),
+		"llm_thinking":                 settingBool(keyLLMThinking),
+		"llm_search":                   settingBool(keyLLMSearch),
 		"llm_prompt":                   getSetting(keyLLMPrompt),
 		"llm_prompt_default":           defaultPDFPrompt,
 		"llm_vision":                   settingBool(keyLLMVision),
@@ -361,6 +476,7 @@ func settingsResponse() gin.H {
 		"defaults": gin.H{
 			"site_name":     defaultSiteName,
 			"site_subtitle": defaultSiteSubtitle,
+			"llm_provider":  llmreverse.ProviderOpenAI,
 			"llm_endpoint":  defaultLLMEndpoint,
 			"llm_model":     defaultLLMModel,
 			"llm_prompt":    defaultPDFPrompt,
@@ -378,7 +494,12 @@ type settingsUpdatePayload struct {
 	SiteName           *string `json:"site_name"`
 	SiteSubtitle       *string `json:"site_subtitle"`
 	MimoAPIKey         *string `json:"mimo_api_key"`
+	LLMProvider        *string `json:"llm_provider"`
 	LLMEndpoint        *string `json:"llm_endpoint"`
+	DoubaoWebCookie    *string `json:"doubao_web_cookie"`
+	DeepSeekWebToken   *string `json:"deepseek_web_token"`
+	LLMThinking        *bool   `json:"llm_thinking"`
+	LLMSearch          *bool   `json:"llm_search"`
 	LLMModel           *string `json:"llm_model"`
 	LLMAPIKey          *string `json:"llm_api_key"`
 	LLMPrompt          *string `json:"llm_prompt"`
@@ -425,6 +546,30 @@ func adminUpdateSettingsHandler(c *gin.Context) {
 	if req.SiteSubtitle != nil {
 		pairs[keySiteSubtitle] = truncateRunes(strings.TrimSpace(*req.SiteSubtitle), 80)
 	}
+	if req.LLMProvider != nil {
+		p := strings.ToLower(strings.TrimSpace(*req.LLMProvider))
+		switch p {
+		case llmreverse.ProviderOpenAI, llmreverse.ProviderDoubaoWeb, llmreverse.ProviderDeepSeekWeb:
+			pairs[keyLLMProvider] = p
+		default:
+			c.JSON(http.StatusBadRequest, gin.H{"error": "不支持的 LLM 渠道，可选 openai / doubao_web / deepseek_web"})
+			return
+		}
+	}
+	if req.LLMThinking != nil {
+		if *req.LLMThinking {
+			pairs[keyLLMThinking] = "1"
+		} else {
+			pairs[keyLLMThinking] = "0"
+		}
+	}
+	if req.LLMSearch != nil {
+		if *req.LLMSearch {
+			pairs[keyLLMSearch] = "1"
+		} else {
+			pairs[keyLLMSearch] = "0"
+		}
+	}
 	if req.LLMEndpoint != nil {
 		endpoint := strings.TrimRight(strings.TrimSpace(*req.LLMEndpoint), "/")
 		if endpoint != "" {
@@ -465,6 +610,30 @@ func adminUpdateSettingsHandler(c *gin.Context) {
 	}
 	if changed, v := secretUpdate(req.LLMAPIKey); changed {
 		pairs[keyLLMAPIKey] = v
+	}
+	if changed, v := secretUpdate(req.DoubaoWebCookie); changed {
+		if v != "" {
+			cleaned, err := llmreverse.CleanDoubaoCookie(v)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
+			pairs[keyDoubaoWebCookie] = truncateRunes(cleaned, 12000)
+		} else {
+			pairs[keyDoubaoWebCookie] = ""
+		}
+	}
+	if changed, v := secretUpdate(req.DeepSeekWebToken); changed {
+		if v != "" {
+			token := llmreverse.NormalizeDeepSeekToken(v)
+			if token == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "DeepSeek userToken 解析后为空"})
+				return
+			}
+			pairs[keyDeepSeekWebToken] = truncateRunes(token, 4096)
+		} else {
+			pairs[keyDeepSeekWebToken] = ""
+		}
 	}
 	if req.MCPPublicBaseURL != nil {
 		base := strings.TrimRight(strings.TrimSpace(*req.MCPPublicBaseURL), "/")
@@ -634,29 +803,41 @@ func removeBrandingFile(p string) {
 	}
 }
 
-// adminTestLLMHandler 用最小请求验证讲读模型配置（消耗几个 token，能报错就说清错在哪）
+// adminTestLLMHandler 用最小请求验证当前所选渠道的模型配置
 func adminTestLLMHandler(c *gin.Context) {
-	endpoint := resolvedLLMEndpoint()
-	model := resolvedLLMModel()
-	apiKey, _ := resolvedLLMAPIKey()
-	switch {
-	case endpoint == "":
-		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "端点未配置"})
-		return
-	case model == "":
+	cfg := resolvedLLMRuntimeConfig()
+	switch cfg.Provider {
+	case llmreverse.ProviderDoubaoWeb:
+		if cfg.APIKey == "" {
+			c.JSON(http.StatusOK, gin.H{"ok": false, "error": "豆包 Cookie 未配置：请粘贴含 sessionid 的 Cookie，或先在 TTS 页完成豆包扫码登录"})
+			return
+		}
+	case llmreverse.ProviderDeepSeekWeb:
+		if cfg.APIKey == "" {
+			c.JSON(http.StatusOK, gin.H{"ok": false, "error": "DeepSeek userToken 未配置：请在设置页粘贴 localStorage.userToken"})
+			return
+		}
+	default:
+		switch {
+		case cfg.Endpoint == "":
+			c.JSON(http.StatusOK, gin.H{"ok": false, "error": "端点未配置"})
+			return
+		case cfg.APIKey == "":
+			c.JSON(http.StatusOK, gin.H{"ok": false, "error": "API Key 未配置（可复用 MiMo Key）"})
+			return
+		}
+	}
+	if cfg.Model == "" {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "模型未配置"})
-		return
-	case apiKey == "":
-		c.JSON(http.StatusOK, gin.H{"ok": false, "error": "API Key 未配置（可复用 MiMo Key）"})
 		return
 	}
 
-	reply, err := callLLMChat(endpoint, model, apiKey, "只回复两个字：可用", "", nil)
+	reply, err := callLLMChat(cfg, "只回复两个字：可用", "", nil)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"ok": false, "error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "reply": truncateRunes(reply, 120)})
+	c.JSON(http.StatusOK, gin.H{"ok": true, "reply": truncateRunes(reply, 120), "provider": cfg.Provider, "model": cfg.Model})
 }
 
 // ---- MiMo TTS 密钥（TTS 页面内直接填写，与设置页共用同一份存储） ----

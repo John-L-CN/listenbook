@@ -77,7 +77,7 @@
           <div>
             <label class="block text-sm font-semibold text-strong">绘本 PDF 智能讲读</label>
             <p class="text-muted text-xs mt-1 leading-relaxed">
-              上传绘本 PDF，大模型将读图读字并生成讲读稿填入下方「故事文本」。模型与提示词可在
+              上传绘本 PDF，由大模型整理成讲读稿填入下方「故事文本」（OpenAI 渠道支持看图，豆包/DeepSeek 网页渠道基于提取文字）。渠道与提示词可在
               <router-link to="/admin/settings" class="text-accent hover:opacity-80 underline underline-offset-2">系统设置</router-link>
               中配置。
             </p>
