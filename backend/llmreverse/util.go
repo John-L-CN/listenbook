@@ -3,7 +3,6 @@ package llmreverse
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strings"
 	"unicode/utf8"
@@ -37,25 +36,6 @@ func intVal(v any) int64 {
 		return i
 	default:
 		return 0
-	}
-}
-
-func deepCopyAny(v any) any {
-	switch val := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(val))
-		for k, item := range val {
-			out[k] = deepCopyAny(item)
-		}
-		return out
-	case []any:
-		out := make([]any, len(val))
-		for i, item := range val {
-			out[i] = deepCopyAny(item)
-		}
-		return out
-	default:
-		return val
 	}
 }
 
@@ -101,8 +81,4 @@ func appendCapped(builder *strings.Builder, s string, capRunes int) {
 
 func joinURL(baseURL, path string) string {
 	return strings.TrimRight(baseURL, "/") + path
-}
-
-func ensure2xxJSONError(prefix string, status int, body string) error {
-	return fmt.Errorf("%s HTTP %d：%s", prefix, status, shortenRunes(body, 180))
 }

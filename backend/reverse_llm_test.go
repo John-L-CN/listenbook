@@ -27,67 +27,46 @@ func withSettingsCache(t *testing.T, overrides map[string]string) {
 	})
 }
 
-func TestLLMProviderCredentialIsolation(t *testing.T) {
+func TestLLMProviderFallbackAndDoubaoDefaultThink(t *testing.T) {
+	// 遗留的 deepseek_web 配置自动回落到 openai，不会报错或卡死
 	withSettingsCache(t, map[string]string{
-		keyLLMProvider:      llmreverse.ProviderDeepSeekWeb,
-		keyMimoAPIKey:       "sk-mimo-secret",
-		keyLLMAPIKey:        "sk-openai-secret",
-		keyDeepSeekWebToken: "",
+		keyLLMProvider: "deepseek_web",
+		keyMimoAPIKey:  "sk-mimo-secret",
 	})
-	cfg := resolvedLLMRuntimeConfig()
-	if cfg.Provider != llmreverse.ProviderDeepSeekWeb || cfg.Model != "deepseek-web" {
-		t.Fatalf("DeepSeek runtime 配置异常: %+v", cfg)
-	}
-	if cfg.APIKey != "" {
-		t.Fatalf("DeepSeek 网页渠道绝不能复用 OpenAI/MiMo Key，实际拿到 %q", cfg.APIKey)
-	}
-	if cfg.Thinking || cfg.Search {
-		t.Fatalf("DeepSeek 默认不应开启思考与联网: %+v", cfg)
+	if cfg := resolvedLLMRuntimeConfig(); cfg.Provider != llmreverse.ProviderOpenAI || cfg.APIKey != "sk-mimo-secret" {
+		t.Fatalf("已移除的 deepseek_web 应回落 openai: %+v", cfg)
 	}
 
-	withSettingsCache(t, map[string]string{
-		keyDeepSeekWebToken: "  {\"value\":\"ds-tok-1\"}  ",
-		keyLLMThinking:      "1",
-		keyLLMSearch:        "1",
-	})
-	cfg = resolvedLLMRuntimeConfig()
-	if cfg.APIKey != `{"value":"ds-tok-1"}` {
-		t.Fatalf("DeepSeek token 应从独立键读取，实际 %q", cfg.APIKey)
+	// 切到豆包渠道时，若库里的模型不是豆包档位（如 MiMo 模型名或已下线的 deepseek-web），默认用深度思考 doubao-think
+	for _, staleModel := range []string{"", "mimo-v2.6-pro", "deepseek-web", "deepseek-v4.1-flash-1214", "doubao-fast-invalid"} {
+		withSettingsCache(t, map[string]string{
+			keyLLMProvider:     llmreverse.ProviderDoubaoWeb,
+			keyLLMModel:        staleModel,
+			keyLLMAPIKey:       "sk-openai-secret",
+			keyDoubaoWebCookie: "sessionid=dedicated-cookie",
+		})
+		cfg := resolvedLLMRuntimeConfig()
+		if cfg.Provider != llmreverse.ProviderDoubaoWeb || cfg.Model != "doubao-think" {
+			t.Fatalf("模型 %q 应回退到深度思考 doubao-think，实际 %+v", staleModel, cfg)
+		}
+		if cfg.APIKey != "sessionid=dedicated-cookie" {
+			t.Fatalf("豆包渠道凭据解析异常: %+v", cfg)
+		}
 	}
-	if llmreverse.NormalizeDeepSeekToken(cfg.APIKey) != "ds-tok-1" {
-		t.Fatalf("DeepSeek token 规范化异常")
-	}
-	if !cfg.Thinking || !cfg.Search {
-		t.Fatal("DeepSeek 思考/联网开关应读取独立配置")
+
+	// 显式选择的豆包档位保持不变
+	withSettingsCache(t, map[string]string{keyLLMModel: "doubao-fast"})
+	if got := resolvedLLMRuntimeConfig().Model; got != "doubao-fast" {
+		t.Fatalf("显式选择 doubao-fast 应保留，实际 %q", got)
 	}
 }
 
-func TestDoubaoWebRuntimeConfig(t *testing.T) {
-	withSettingsCache(t, map[string]string{
-		keyLLMProvider:     llmreverse.ProviderDoubaoWeb,
-		keyLLMModel:        defaultLLMModel,
-		keyLLMAPIKey:       "sk-openai-secret",
-		keyDoubaoWebCookie: "",
-	})
-	cfg := resolvedLLMRuntimeConfig()
-	if cfg.Model != "doubao-fast" {
-		t.Fatalf("切到豆包渠道后旧 MiMo 模型名应回退为 doubao-fast，实际 %q", cfg.Model)
-	}
-	if strings.Contains(cfg.APIKey, "sk-openai-secret") {
-		t.Fatal("豆包渠道绝不能把 OpenAI Key 当 Cookie 发送")
-	}
-	cfg.APIKey = "sessionid=abc"
-	if got := llmreverse.NormalizeDeepSeekToken(""); got != "" {
-		t.Fatal("空 token 应为空")
-	}
-
-	withSettingsCache(t, map[string]string{
-		keyDoubaoWebCookie: "sessionid=dedicated-cookie",
-		keyLLMModel:        "doubao-think",
-	})
-	cfg = resolvedLLMRuntimeConfig()
-	if cfg.APIKey != "sessionid=dedicated-cookie" || !cfg.Thinking {
-		t.Fatalf("专用 Cookie 或思考档位解析异常: %+v", cfg)
+func TestBuildReversePrompt(t *testing.T) {
+	p := buildReversePrompt("完整讲一下绘本", "第一页：小熊出门。")
+	for _, want := range []string{"【系统设定】", pdfSystemPrompt, "用户：完整讲一下绘本", "第一页：小熊出门。", "请根据以上全部对话继续回复。"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("扁平化 prompt 缺少 %q:\n%s", want, p)
+		}
 	}
 }
 
@@ -100,14 +79,5 @@ func TestBuildDoubaoAttachmentPrompt(t *testing.T) {
 	}
 	if strings.Contains(p, "下面是绘本 PDF 里提取到的文字") {
 		t.Fatal("直传 PDF 附件时不应重复塞本地抽字文本")
-	}
-}
-
-func TestBuildReversePrompt(t *testing.T) {
-	p := buildReversePrompt("完整讲一下绘本", "第一页：小熊出门。")
-	for _, want := range []string{"【系统设定】", pdfSystemPrompt, "用户：完整讲一下绘本", "第一页：小熊出门。", "请根据以上全部对话继续回复。"} {
-		if !strings.Contains(p, want) {
-			t.Errorf("扁平化 prompt 缺少 %q:\n%s", want, p)
-		}
 	}
 }

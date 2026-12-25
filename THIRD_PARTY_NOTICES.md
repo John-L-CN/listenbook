@@ -40,7 +40,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 - 历史使用方式：早期 ListenBook 通过 HTTP `/api/tts` 桥接该服务完成豆包语音合成
 - 现状：后来替换为上面的 callmerio/doubao-tts 协议实现改写版（Go 直连），不再使用 DoBao-TTS-Win 桥接；旧副本和反混淆分析产物已从版本库移除。此处保留署名与许可证文本，仅用于历史出处说明
 
-## 网页版逆向 LLM（豆包 `doubao_web` 与 DeepSeek `deepseek_web`）
+## 豆包网页版逆向 LLM（`doubao_web`）
 
 - 直接来源仓库（私有）：<https://github.com/John-L-CN/llm-web-reverse>
 - 核对提交：`c08f4f44d2fcca48d593b8e71b88efc05b609029`（2026-12-25）
@@ -73,9 +73,7 @@ SOFTWARE.
 
 - 参考文件与范围：
   - `examples/doubao_web_client.py` → 移植为 `backend/llmreverse/doubao.go`（Cookie 清洗校验、桌面端 query/Header 身份参数、`model_item_key` 档位映射、请求体与 SSE 状态机/快照去重/思考块过滤）。
-  - `examples/deepseek_web_client.py` → 移植为 `backend/llmreverse/deepseek.go`（`userToken` 规范化、三步对话流程、JSON-Patch 混合 SSE 七种形态解析与 `RESPONSE` fragment 过滤）。
-  - `examples/deepseek_pow.py` → 移植为 `backend/llmreverse/pow.go`（跳过第 0 轮的 Keccak-f[1600] 23 轮实现、`DeepSeekHashV1`、PoW 枚举与 `x-ds-pow-response` 编码）。
-  - `docs/03-tool-calling-and-integration.md` → 参考多轮/角色扁平化为单段 prompt 的标签格式（`backend/pdfstory.go` 的 `buildReversePrompt`）。
+  - `docs/03-tool-calling-and-integration.md` → 参考角色扁平化为单段 prompt 的标签格式（`backend/pdfstory.go` 的 `buildReversePrompt`）。
 - 修改说明：按 MIT 许可改写为 Go，新增 `context` 超时取消、`bufio.Reader` 超长行读取、非 SSE 错误体兜底解析、快照帧显式正文块提取，以及指向本地 `httptest` 的 `BaseURL` 测试注入点。
 
 ### 豆包 PDF / 文档附件上传（2026-12-25 新增）
