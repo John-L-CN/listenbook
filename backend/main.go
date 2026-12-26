@@ -458,6 +458,7 @@ func main() {
 			tts.POST("/mimo/key/test", authMiddleware, mimoKeyTestHandler)
 			// PDF 绘本 → 大模型生成讲读稿（文字直接回填到故事输入框）
 			tts.POST("/pdf-story", authMiddleware, pdfStoryHandler)
+			tts.POST("/pdf-task", authMiddleware, pdfTaskHandler)
 			tts.GET("/doubao/cookie", authMiddleware, doubaoCookieHandler)
 			tts.PUT("/doubao/cookie", authMiddleware, doubaoUpdateCookieHandler)
 			tts.POST("/doubao/cookie/test", authMiddleware, doubaoTestCookieHandler)
@@ -1812,23 +1813,40 @@ func concatWavFiles(wavParts [][]byte) ([]byte, error) {
 	return os.ReadFile(combinedPath)
 }
 
+type speechRequest struct {
+	Title            string  `json:"title" binding:"required"`
+	Text             string  `json:"text" binding:"required"`
+	AlbumID          uint    `json:"album_id"`
+	NewAlbum         string  `json:"new_album"`
+	Speed            float64 `json:"speed"`
+	Voice            string  `json:"voice"`
+	Model            string  `json:"model"`
+	StyleInstruction string  `json:"style_instruction"`
+}
+
 func ttsCreateTaskHandler(c *gin.Context) {
-	var req struct {
-		Title            string  `json:"title" binding:"required"`
-		Text             string  `json:"text" binding:"required"`
-		AlbumID          uint    `json:"album_id"`
-		NewAlbum         string  `json:"new_album"`
-		Speed            float64 `json:"speed"`
-		Voice            string  `json:"voice"`
-		Model            string  `json:"model"`
-		StyleInstruction string  `json:"style_instruction"`
-	}
+	var req speechRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
+	createSpeechTask(c, req, nil)
+}
+
+type pdfJob struct {
+	dir      string
+	generate func() (string, error)
+}
+
+func createSpeechTask(c *gin.Context, req speechRequest, pdf *pdfJob) {
+	handedOff := false
+	defer func() {
+		if pdf != nil && !handedOff {
+			os.RemoveAll(pdf.dir)
+		}
+	}()
 	req.Title = truncateRunes(req.Title, maxTitleRunes)
 	req.NewAlbum = truncateRunes(req.NewAlbum, maxTitleRunes)
 	req.Text = strings.TrimSpace(req.Text)
@@ -1836,7 +1854,7 @@ func ttsCreateTaskHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "标题不能为空"})
 		return
 	}
-	if req.Text == "" {
+	if pdf == nil && req.Text == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "文本不能为空"})
 		return
 	}
@@ -1910,7 +1928,10 @@ func ttsCreateTaskHandler(c *gin.Context) {
 		albumID = album.ID
 	}
 
-	chunks := splitTextForModel(req.Text, req.Model)
+	var chunks []string
+	if pdf == nil {
+		chunks = splitTextForModel(req.Text, req.Model)
+	}
 
 	task := models.TTSTask{
 		Title:            req.Title,
@@ -1934,7 +1955,8 @@ func ttsCreateTaskHandler(c *gin.Context) {
 
 	// 配额转交给后台任务，由 processTTSTask 结束时释放
 	slotHeld = false
-	go processTTSTask(task.ID, chunks)
+	handedOff = true
+	go processTTSTask(task.ID, chunks, pdf)
 
 	c.JSON(http.StatusOK, gin.H{
 		"task_id": task.ID,
@@ -1956,7 +1978,7 @@ func joinAudioParts(parts [][]byte) []byte {
 	return buf.Bytes()
 }
 
-func processTTSTask(taskID uint, chunks []string) {
+func processTTSTask(taskID uint, chunks []string, pdf *pdfJob) {
 	startTask := time.Now()
 
 	// 任务结束时归还并发配额（无论成功、失败还是 panic）
@@ -1986,6 +2008,30 @@ func processTTSTask(taskID uint, chunks []string) {
 		"status":     "processing",
 		"updated_at": time.Now().Unix(),
 	})
+
+	if pdf != nil {
+		defer os.RemoveAll(pdf.dir)
+		appendTaskLog(taskID, "正在解析 PDF 并生成讲读稿")
+		story, err := pdf.generate()
+		story = strings.TrimSpace(story)
+		if err == nil && (story == "" || len([]rune(story)) > maxTTSTextRunes) {
+			err = fmt.Errorf("讲读稿为空或超过 %d 字", maxTTSTextRunes)
+		}
+		if err == nil {
+			var task models.TTSTask
+			if err = db.First(&task, taskID).Error; err == nil {
+				chunks = splitTextForModel(story, task.Model)
+				err = db.Model(&task).Updates(map[string]interface{}{"text": story, "total_chunks": len(chunks), "updated_at": time.Now().Unix()}).Error
+			}
+		}
+		if err != nil {
+			msg := "PDF 讲读失败：" + err.Error()
+			appendTaskLog(taskID, msg)
+			db.Model(&models.TTSTask{}).Where("id = ?", taskID).Updates(map[string]interface{}{"status": "failed", "error": msg, "updated_at": time.Now().Unix()})
+			return
+		}
+		appendTaskLog(taskID, "讲读稿已保存，准备合成语音")
+	}
 
 	workers := ttsChunkConcurrency
 	if workers > len(chunks) {
@@ -2185,6 +2231,12 @@ func recoverInterruptedTasks() {
 
 	cutoff := time.Now().Add(-taskRecoverWindow).Unix()
 	for _, t := range orphans {
+		if t.Text == "" {
+			msg := "服务在 PDF 解析期间重启，请重新上传 PDF"
+			appendTaskLog(t.ID, msg)
+			db.Model(&t).Updates(map[string]interface{}{"status": "failed", "error": msg, "updated_at": time.Now().Unix()})
+			continue
+		}
 		if t.UpdatedAt < cutoff {
 			log.Printf("[TTS] 任务 #%d (%s) 已中断超过 %v，标记失败", t.ID, t.Title, taskRecoverWindow)
 			appendTaskLog(t.ID, fmt.Sprintf("任务中断超过 %v，不再自动恢复", taskRecoverWindow))
@@ -2211,7 +2263,7 @@ func recoverInterruptedTasks() {
 			"error":        "",
 			"updated_at":   time.Now().Unix(),
 		})
-		go processTTSTask(t.ID, chunks) // 内部负责归还配额
+		go processTTSTask(t.ID, chunks, nil) // 内部负责归还配额
 	}
 }
 
