@@ -4,7 +4,7 @@ import axios from 'axios'
 const DEFAULT_TIMEOUT = 30000
 const LONG_TIMEOUT = 180000
 const DOWNLOAD_TIMEOUT = 600000
-// PDF 绘本上传 + 大模型生成讲读稿：整条链路（抽文/出图/推理）可能好几分钟
+// 大文件上传超时，解析与合成由后台处理
 const PDF_STORY_TIMEOUT = 900000
 
 const api = axios.create({
@@ -192,9 +192,9 @@ export default {
     return api.post('/tts/mimo/key/test', null, { timeout: LONG_TIMEOUT })
   },
 
-  // PDF 绘本 → 大模型讲读稿
-  generateStoryFromPDF(formData, onProgress) {
-    return api.post('/tts/pdf-story', formData, {
+  // 上传 PDF 并创建后台语音任务
+  createPDFTask(formData, onProgress) {
+    return api.post('/tts/pdf-task', formData, {
       timeout: PDF_STORY_TIMEOUT,
       onUploadProgress: onProgress
     })

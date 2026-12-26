@@ -5,7 +5,7 @@ package main
 // 目的：绘本 PDF 里大量信息在画面上、文字零散且常常没写清是谁在说话，
 // 直接把 PDF 文字丢给 TTS 会念得很乱。这里先用 poppler 把文字和页面图片抽出来，
 // 交给后台可配置的 OpenAI 兼容大模型（提示词/端点/模型/Key 都在设置页里），
-// 由模型产出「XX 说：……」形态的完整讲读稿，前端拿到后直接填进故事输入框。
+// 由模型产出「XX 说：……」形态的完整讲读稿，供后台语音任务或单独的讲读稿接口使用。
 //
 // 依赖：容器内需有 poppler-utils（pdftotext / pdftoppm / pdfinfo）。缺失时返回可读的提示。
 
@@ -44,7 +44,12 @@ const (
 const pdfSystemPrompt = "你是一位给幼儿园孩子讲绘本的中文老师，擅长把零散的文字和画面讲成一个连贯、生动、适合学龄前儿童听的故事。" +
 	"讲读稿要口语化、有画面感，所有对话都写清是谁在说，不要夹带解释性旁白（比如「图片显示」「本页写着」），不要用 markdown。"
 
-func pdfStoryHandler(c *gin.Context) {
+func pdfStoryHandler(c *gin.Context) { handlePDF(c, false, readPDFStory) }
+func pdfTaskHandler(c *gin.Context)  { handlePDF(c, true, readPDFStory) }
+
+type pdfReader func(string, string, llmRuntimeConfig, string) (gin.H, int, error)
+
+func handlePDF(c *gin.Context, background bool, readStory pdfReader) {
 	file, err := c.FormFile("file")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "请选择要上传的 PDF 文件"})
@@ -83,14 +88,56 @@ func pdfStoryHandler(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "创建临时目录失败: " + err.Error()})
 		return
 	}
-	defer os.RemoveAll(tmpDir)
 
 	pdfPath := filepath.Join(tmpDir, "input.pdf")
 	if err := saveMultipartFile(file, pdfPath); err != nil {
+		os.RemoveAll(tmpDir)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "保存上传文件失败: " + err.Error()})
 		return
 	}
 
+	title := strings.TrimSuffix(filepath.Base(file.Filename), filepath.Ext(file.Filename))
+	title = truncateRunes(strings.TrimSpace(title), 60)
+	if title == "" {
+		title = "绘本讲读"
+	}
+
+	filename := filepath.Base(file.Filename)
+	if background {
+		var req speechRequest
+		if err := json.Unmarshal([]byte(c.PostForm("options")), &req); err != nil {
+			os.RemoveAll(tmpDir)
+			c.JSON(http.StatusBadRequest, gin.H{"error": "语音参数无效"})
+			return
+		}
+		req.Text = ""
+		if strings.TrimSpace(req.Title) == "" {
+			req.Title = title
+		}
+		// 捕获独立的文件路径和配置，不持有请求或 multipart 临时文件。
+		createSpeechTask(c, req, &pdfJob{dir: tmpDir, generate: func() (string, error) {
+			result, _, err := readStory(pdfPath, filename, cfg, prompt)
+			if err != nil {
+				return "", err
+			}
+			text, _ := result["text"].(string)
+			return text, nil
+		}})
+		return
+	}
+	defer os.RemoveAll(tmpDir)
+	result, status, err := readStory(pdfPath, filename, cfg, prompt)
+	if err != nil {
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	result["title"] = title
+	c.JSON(status, result)
+}
+
+func readPDFStory(pdfPath, filename string, cfg llmRuntimeConfig, prompt string) (gin.H, int, error) {
+	tmpDir := filepath.Dir(pdfPath)
+	var err error
 	pdfPages := pdfPageCount(pdfPath)
 
 	// 豆包网页逆向渠道直接把 PDF 作为附件上传，由服务端解析文字与图画（含零文字层绘本），跳过本地抽字与渲染
@@ -103,18 +150,14 @@ func pdfStoryHandler(c *gin.Context) {
 	if doubaoAttach {
 		pdfData, readErr := os.ReadFile(pdfPath)
 		if readErr != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "读取 PDF 文件失败: " + readErr.Error()})
-			return
+			return nil, http.StatusInternalServerError, fmt.Errorf("读取 PDF 文件失败: %w", readErr)
 		}
-		pdfAttachment = &llmreverse.FileInput{Name: filepath.Base(file.Filename), Data: pdfData}
+		pdfAttachment = &llmreverse.FileInput{Name: filename, Data: pdfData}
 	} else {
 		extracted, extractErr := extractPDFText(pdfPath)
 		if extractErr != nil {
 			if isMissingBinary(extractErr) {
-				c.JSON(http.StatusInternalServerError, gin.H{
-					"error": "服务端缺少 PDF 解析工具（poppler-utils），请确认镜像已安装 poppler-utils 后重启后端",
-				})
-				return
+				return nil, http.StatusInternalServerError, fmt.Errorf("服务端缺少 PDF 解析工具（poppler-utils），请确认镜像已安装 poppler-utils 后重启后端")
 			}
 			log.Printf("[pdf-story] pdftotext 失败: %v", extractErr)
 		}
@@ -138,38 +181,25 @@ func pdfStoryHandler(c *gin.Context) {
 		images, err = renderPDFPages(pdfPath, tmpDir, maxPages)
 		if err != nil {
 			if isMissingBinary(err) {
-				c.JSON(http.StatusInternalServerError, gin.H{
-					"error": "服务端缺少 PDF 渲染工具（poppler-utils），请确认镜像已安装 poppler-utils 后重启后端",
-				})
-				return
+				return nil, http.StatusInternalServerError, fmt.Errorf("服务端缺少 PDF 渲染工具（poppler-utils），请确认镜像已安装 poppler-utils 后重启后端")
 			}
 			log.Printf("[pdf-story] 页面渲染失败: %v", err)
 		}
 	}
 
 	if text == "" && len(images) == 0 && pdfAttachment == nil {
-		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "这个 PDF 没有可提取的文字，也没能渲染页面图片，无法生成讲读稿（可能是空文件或加密 PDF）",
-		})
-		return
+		return nil, http.StatusBadRequest, fmt.Errorf("这个 PDF 没有可提取的文字，也没能渲染页面图片，无法生成讲读稿（可能是空文件或加密 PDF）")
 	}
 
 	story, llmErr := callLLMChat(cfg, prompt, text, images, pdfAttachment)
 	if llmErr != nil {
 		log.Printf("[pdf-story] 大模型调用失败: %v", llmErr)
-		c.JSON(http.StatusBadGateway, gin.H{"error": "大模型调用失败: " + llmErr.Error()})
-		return
+		return nil, http.StatusBadGateway, fmt.Errorf("大模型调用失败: %w", llmErr)
 	}
 
-	title := strings.TrimSuffix(filepath.Base(file.Filename), filepath.Ext(file.Filename))
-	title = truncateRunes(strings.TrimSpace(title), 60)
-	if title == "" {
-		title = "绘本讲读"
-	}
+	return gin.H{
+		"text": story,
 
-	c.JSON(http.StatusOK, gin.H{
-		"text":         story,
-		"title":        title,
 		"pdf_pages":    pdfPages,
 		"source_chars": textRunes,
 		"truncated":    truncated,
@@ -180,7 +210,7 @@ func pdfStoryHandler(c *gin.Context) {
 		"key_source":   cfg.KeySource,
 		"llm_provider": cfg.Provider,
 		"pdf_attached": pdfAttachment != nil,
-	})
+	}, http.StatusOK, nil
 }
 
 // saveMultipartFile 手动落盘（c.SaveUploadedFile 也可，但这里统一走 io.Copy 便于控制权限）

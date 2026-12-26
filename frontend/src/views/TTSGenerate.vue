@@ -77,7 +77,7 @@
           <div>
             <label class="block text-sm font-semibold text-strong">绘本 PDF 智能讲读</label>
             <p class="text-muted text-xs mt-1 leading-relaxed">
-              上传绘本 PDF，由大模型整理成讲读稿填入下方「故事文本」（OpenAI 渠道看图读字；豆包网页逆向直传 PDF 由服务端读图读字，默认深度思考）。渠道与提示词可在
+              上传并收到任务编号后即可关闭页面，后台会自动生成讲读稿和语音。标题留空时使用文件名。渠道与提示词可在
               <router-link to="/admin/settings" class="text-accent hover:opacity-80 underline underline-offset-2">系统设置</router-link>
               中配置。
             </p>
@@ -87,15 +87,16 @@
             <input
               type="file"
               accept="application/pdf,.pdf"
+              :disabled="pdfLoading || submitting"
               @change="onPDFPick"
               class="block w-full sm:flex-1 min-w-0 text-xs sm:text-sm text-muted file:mr-3 file:px-4 file:py-2 file:rounded-full file:border-0 file:bg-surface file:text-strong file:text-xs file:font-medium file:shadow-sm hover:file:bg-surface3/60 file:cursor-pointer"
             />
             <button
               @click="parsePDF"
-              :disabled="!pdfFile || pdfLoading"
+              :disabled="!pdfFile || pdfLoading || submitting"
               class="apple-btn-primary shrink-0"
             >
-              {{ pdfLoading ? '生成中…' : '解析并生成讲读稿' }}
+              {{ pdfLoading ? '上传中…' : '上传 PDF 并生成语音' }}
             </button>
           </div>
 
@@ -107,15 +108,7 @@
             <div class="w-full bg-surface rounded-full h-1.5 overflow-hidden">
               <div class="bg-accent h-1.5 rounded-full transition-all duration-300" :style="{ width: pdfProgress + '%' }"></div>
             </div>
-            <p class="text-xs text-muted">正在解析 PDF 并调用大模型，几十页绘本通常需要 1~3 分钟，请勿关闭页面…</p>
-          </div>
-
-          <div v-if="pdfResult" class="text-xs text-success leading-relaxed">
-            已生成讲读稿：{{ pdfResult.model }} · PDF {{ pdfResult.pdf_pages || '?' }} 页 ·
-            <span v-if="pdfResult.pdf_attached">已上传 PDF 附件给豆包直接解析（含图画）</span>
-            <template v-else>提取文字 {{ pdfResult.source_chars }} 字 · 页面图片 {{ pdfResult.images_used }} 张</template>
-            <span v-if="pdfResult.truncated" class="text-warning">（文字超长已截断）</span>
-            <span class="block text-muted mt-0.5">已填入下方故事文本，可继续手动润色。</span>
+            <p class="text-xs text-muted">上传进度 {{ pdfProgress }}%，请等任务创建成功后再关闭页面。</p>
           </div>
 
           <div v-if="pdfError" class="text-xs text-danger break-all">{{ pdfError }}</div>
@@ -123,7 +116,7 @@
 
         <!-- 故事文本 -->
         <div>
-          <label class="block text-xs font-medium text-strong2 mb-1.5">故事文本 *</label>
+          <label class="block text-xs font-medium text-strong2 mb-1.5">手动输入故事文本（可选）</label>
           <textarea
             v-model="form.text"
             rows="11"
@@ -377,14 +370,14 @@
         <div class="flex items-center justify-end pt-4 border-t border-edge/45">
           <button
             @click="handleGenerate"
-            :disabled="!canGenerate || submitting"
+            :disabled="!canGenerate || submitting || pdfLoading"
             class="apple-btn-ink !px-7 !py-3 !text-[15px] w-full sm:w-auto"
           >
             <svg v-if="submitting" class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
             </svg>
-            {{ submitting ? '提交中…' : '开始生成语音' }}
+            {{ submitting ? '提交中…' : '用手动文本生成语音' }}
           </button>
         </div>
       </div>
@@ -415,7 +408,10 @@
           </span>
         </div>
 
-        <div v-if="taskStatus === 'pending' || taskStatus === 'processing'" class="space-y-2">
+        <p v-if="taskWasPDF && ['pending', 'processing'].includes(taskStatus)" class="text-sm text-muted">
+          任务 #{{ activeTaskId }} 已提交，可关闭页面，稍后在最近任务中查看。
+        </p>
+        <div v-if="taskTotalChunks && (taskStatus === 'pending' || taskStatus === 'processing')" class="space-y-2">
           <div class="flex justify-between text-xs text-muted tabular-nums">
             <span>进度：{{ taskProgress }} / {{ taskTotalChunks }} 段</span>
             <span>{{ taskPercent }}%</span>
@@ -483,7 +479,7 @@
               <span v-else-if="t.status === 'processing'" class="text-xs text-accent">
                 {{ formatDuration((now - t.created_at * 1000) / 1000) }} 进行中
               </span>
-              <span :class="taskStatusClass(t.status)">{{ taskStatusText(t.status) }}</span>
+              <span :class="taskStatusClass(t.status)">{{ t.status === 'processing' && !t.total_chunks ? '解析 PDF' : taskStatusText(t.status) }}</span>
             </div>
           </div>
         </div>
@@ -563,7 +559,7 @@ const pdfFile = ref(null)
 const pdfLoading = ref(false)
 const pdfProgress = ref(0)
 const pdfError = ref('')
-const pdfResult = ref(null)
+const taskWasPDF = ref(false)
 
 // ---- MiMo API Key（页面内直接填写，与后台设置共用存储） ----
 const mimoStatus = ref({
@@ -644,12 +640,12 @@ const estimatedChunks = computed(() => {
   return Math.ceil(len / 1300)
 })
 
-const canGenerate = computed(() => {
-  if (!form.value.title || !form.value.text) return false
+const albumReady = computed(() => {
   if (form.value.albumMode === 'existing' && !form.value.albumId) return false
-  if (form.value.albumMode === 'new' && !form.value.newAlbumName) return false
+  if (form.value.albumMode === 'new' && !form.value.newAlbumName.trim()) return false
   return true
 })
+const canGenerate = computed(() => albumReady.value && form.value.title.trim() && form.value.text.trim())
 
 const taskPercent = computed(() => {
   if (taskTotalChunks.value === 0) return 0
@@ -659,7 +655,7 @@ const taskPercent = computed(() => {
 const statusText = computed(() => {
   switch (taskStatus.value) {
     case 'pending': return '等待处理...'
-    case 'processing': return `正在生成语音 (${taskProgress.value}/${taskTotalChunks.value})...`
+    case 'processing': return !taskTotalChunks.value ? '正在解析 PDF 并生成讲读稿…' : `正在生成语音 (${taskProgress.value}/${taskTotalChunks.value})...`
     case 'completed': return '生成完成'
     case 'failed': return '生成失败'
     default: return ''
@@ -798,34 +794,22 @@ const onPDFPick = (event) => {
   } else {
     pdfError.value = ''
   }
-  pdfResult.value = null
   pdfProgress.value = 0
 }
 
 const parsePDF = async () => {
-  if (!pdfFile.value || pdfLoading.value) return
+  if (!pdfFile.value || pdfLoading.value || submitting.value) return
+  if (!albumReady.value) {
+    pdfError.value = '请先选择专辑或填写新专辑名称'
+    return
+  }
   pdfLoading.value = true
   pdfError.value = ''
-  pdfResult.value = null
-  pdfProgress.value = 0
   try {
-    const formData = new FormData()
-    formData.append('file', pdfFile.value)
-    const res = await api.generateStoryFromPDF(formData, (e) => {
-      if (e.total) {
-        pdfProgress.value = Math.min(30, Math.round((e.loaded / e.total) * 30))
-      }
-    })
-    pdfProgress.value = 100
-    const data = res.data || {}
-    if (!data.text) throw new Error('模型没有返回内容')
-    form.value.text = data.text
-    if (!form.value.title.trim() && data.title) {
-      form.value.title = data.title
-    }
-    pdfResult.value = data
+    pdfProgress.value = 0
+    await submitSpeech(form.value.title.trim(), '', pdfFile.value)
   } catch (err) {
-    pdfError.value = err.response?.data?.error || err.message || '生成失败'
+    pdfError.value = 'PDF 任务提交失败：' + (err.response?.data?.error || err.message)
     pdfProgress.value = 0
   } finally {
     pdfLoading.value = false
@@ -1120,13 +1104,20 @@ const stopPolling = () => {
 }
 
 const handleGenerate = async () => {
-  if (!canGenerate.value) return
+  if (!canGenerate.value || pdfLoading.value || submitting.value) return
+  try {
+    await submitSpeech(form.value.title, form.value.text)
+  } catch (err) {
+    alert('创建任务失败：' + (err.response?.data?.error || err.message))
+  }
+}
 
+const submitSpeech = async (title, text, file = null) => {
   submitting.value = true
   try {
     const payload = {
-      title: form.value.title,
-      text: form.value.text,
+      title,
+      text,
       speed: form.value.speed,
       voice: form.value.voice,
       model: form.value.model,
@@ -1139,15 +1130,24 @@ const handleGenerate = async () => {
       payload.new_album = form.value.newAlbumName
     }
 
-    const response = await api.generateTTS(payload)
+    let response
+    if (file) {
+      const data = new FormData()
+      data.append('file', file)
+      data.append('options', JSON.stringify(payload))
+      response = await api.createPDFTask(data, ({ loaded, total }) => {
+        if (total) pdfProgress.value = Math.round(loaded / total * 100)
+      })
+    } else {
+      response = await api.generateTTS(payload)
+    }
+    taskWasPDF.value = !!file
     activeTaskId.value = response.data.task_id
     taskStatus.value = 'pending'
     taskProgress.value = 0
     taskTotalChunks.value = 0
+    loadRecentTasks()
     startPolling()
-  } catch (err) {
-    console.error('Failed to create TTS task:', err)
-    alert('创建任务失败: ' + (err.response?.data?.error || err.message))
   } finally {
     submitting.value = false
   }
@@ -1162,9 +1162,15 @@ const resetForm = () => {
   taskTitle.value = ''
   taskAlbumId.value = 0
   taskError.value = ''
-  form.value.title = ''
-  form.value.text = ''
-  form.value.styleInstruction = ''
+  if (taskWasPDF.value) {
+    pdfFile.value = null
+    pdfError.value = ''
+    pdfProgress.value = 0
+  } else {
+    form.value.title = ''
+    form.value.text = ''
+    form.value.styleInstruction = ''
+  }
   loadRecentTasks()
 }
 
